@@ -57,7 +57,11 @@ export function parseMonyoPage(html: string, pageUrl: string): PagePicture[] {
   return monyoProducts(html, pageUrl).map(p => ({ name: p.name, imageUrl: p.photo }));
 }
 
-export type PsMeProduct = { name: string; category: string; price: number | null; photo: string | null };
+export type PsMeProduct = {
+  name: string; category: string; price: number | null; photo: string | null;
+  /** Sizes, when the page sells the item only through a choice (qrmenyu.az). */
+  sizes?: { name: string; price: number }[];
+};
 
 /** The same monyo.az page with categories and prices, for the converter. A
  *  category is an <h2 class="category-title"> followed by its cards; the
@@ -240,13 +244,95 @@ export function jsonLdProducts(html: string, pageUrl: string): PsMeProduct[] {
   return out;
 }
 
+type QrmChoice = { name?: string; price?: number | string; options?: string };
+type QrmItem = { id?: number; name?: string; basePriceNotFormated?: number; has_variants?: boolean; variants?: QrmChoice[]; extras?: QrmChoice[] };
+
+export type QrmenyuMenu = {
+  products: PsMeProduct[];
+  /** Items with a price of their own whose extras are add-ons: the import has no place for them. */
+  addOns: string[];
+  /** The same choice name twice on one item, numbered "2", "3" so neither is lost. */
+  sameChoice: string[];
+};
+
+/** A qrmenyu.az menu (qrmenyu.az/r/<name>). The page carries every item as JSON in
+ *  `Object.assign(items, {...})`, prices in qəpik; the categories are the
+ *  <section class="qrm-section"> blocks the item cards sit in. An item priced 0
+ *  is sold only through its choices (Çörək: təndir / qara, Araq: 0.5 / 0.7 / 1L):
+ *  those come in as sizes. */
+export function qrmenyuMenu(html: string, pageUrl: string): QrmenyuMenu {
+  const json = /Object\.assign\(items,\s*(\{[\s\S]*?\})\);?\s*<\/script>/.exec(html)?.[1];
+  const result: QrmenyuMenu = { products: [], addOns: [], sameChoice: [] };
+  if (!json) return result;
+  const items = JSON.parse(json) as Record<string, QrmItem>;
+
+  // Which section each card sits in, and its picture if it has one.
+  const where = new Map<string, { category: string; photo: string | null }>();
+  for (const section of html.split('<section class="qrm-section"').slice(1)) {
+    const title = /class="qrm-section-title">([\s\S]*?)<\/h2>/.exec(section)?.[1] ?? '';
+    const category = decodeHtml(title).replace(/\s+/g, ' ').trim();
+    for (const card of section.split('id="qrm-item-').slice(1)) {
+      const id = /^(\d+)/.exec(card)?.[1];
+      const panel = card.indexOf('qrm-inline-panel'); // the choices drawn on click, not the card's own picture
+      const src = /<img[^>]*\ssrc="([^"]+)"/.exec(panel === -1 ? card : card.slice(0, panel))?.[1];
+      if (id) where.set(id, { category, photo: src ? new URL(decodeHtml(src), pageUrl).href : null });
+    }
+  }
+
+  const money = (v: unknown) => { const n = Number(v); return isNaN(n) || n < 0 ? null : Math.round(n) / 100; };
+  const seen = new Set<string>();
+  // Page order: a JSON object with number keys hands them back sorted by id.
+  const ids = [...where.keys(), ...Object.keys(items).filter(id => !where.has(id))];
+  for (const id of ids) {
+    const it = items[id];
+    if (!it) continue;
+    const name = decodeHtml(it.name ?? '').replace(/\s+/g, ' ').trim();
+    if (!name || seen.has(pictureKey(name))) continue;
+    seen.add(pictureKey(name));
+    const base = money(it.basePriceNotFormated);
+    const choices: { name: string; price: number | null }[] = [
+      ...(it.has_variants ? it.variants ?? [] : []).map(v => {
+        let opts: Record<string, string> = {};
+        try { opts = JSON.parse(v.options ?? '{}'); } catch { /* a broken label still has a price */ }
+        return { name: Object.values(opts).join(' / '), price: money(v.price) };
+      }),
+      ...(it.extras ?? []).map(e => ({ name: e.name ?? '', price: money(e.price) })),
+    ].map(c => ({ name: decodeHtml(c.name).replace(/\s+/g, ' ').trim(), price: c.price }));
+
+    let sizes: PsMeProduct['sizes'];
+    if (!base && choices.length) {
+      const count = new Map<string, number>();
+      sizes = [];
+      for (const c of choices) {
+        if (!c.name || c.price === null) continue;
+        const n = (count.get(c.name) ?? 0) + 1;
+        count.set(c.name, n);
+        if (n === 2) result.sameChoice.push(`${name}: ${c.name}`);
+        sizes.push({ name: n === 1 ? c.name : `${c.name} ${n}`, price: c.price });
+      }
+    } else if (choices.length) {
+      result.addOns.push(name);
+    }
+    const at = where.get(id);
+    result.products.push({
+      name,
+      category: at?.category ?? '',
+      price: sizes?.length ? sizes[0].price : base,
+      photo: at?.photo ?? null,
+      ...(sizes?.length ? { sizes } : {}),
+    });
+  }
+  return result;
+}
+
 /** Products with their category and price, from a page that carries them:
- *  a Clopos e-menu, a monyo.az page, a Poster menu.ps.me page, or any site
- *  with schema.org data. Feeds the converter. */
+ *  a Clopos e-menu, a monyo.az page, a Poster menu.ps.me page, a qrmenyu.az
+ *  menu, or any site with schema.org data. Feeds the converter. */
 export function pageProducts(html: string, pageUrl: string): PsMeProduct[] {
   const host = new URL(pageUrl).hostname;
   if (host.endsWith('clopos.menu')) return cloposMenu(html).products;
   if (host.endsWith('monyo.az')) return monyoProducts(html, pageUrl);
+  if (host.endsWith('qrmenyu.az')) return qrmenyuMenu(html, pageUrl).products;
   return host === 'menu.ps.me' ? psMeProducts(html) : jsonLdProducts(html, pageUrl);
 }
 
@@ -257,7 +343,7 @@ export function parseMenuPage(html: string, pageUrl: string): PagePicture[] {
   if (host.endsWith('clopos.menu')) return parseCloposPage(html);
   const products = pageProducts(html, pageUrl);
   if (products.length === 0) {
-    throw new Error(`No menu found on ${host} (Clopos, monyo.az, menu.ps.me, or a site with schema.org Product data)`);
+    throw new Error(`No menu found on ${host} (Clopos, monyo.az, menu.ps.me, qrmenyu.az, or a site with schema.org Product data)`);
   }
   return products.map(p => ({ name: p.name, imageUrl: p.photo }));
 }

@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx';
 import { COL } from './excel';
-import { applyRenames, cloposMenu, pageProducts } from './menu-images';
+import { applyRenames, cloposMenu, pageProducts, qrmenyuMenu } from './menu-images';
 import type { MenuTextResult } from './menu-text';
 
 // Another POS's menu export turned into the same file the admin import reads.
@@ -14,11 +14,11 @@ import type { MenuTextResult } from './menu-text';
 //
 // An online menu page works too, with no export at all: convertMenuPage reads
 // names, categories and prices off a Clopos e-menu, a monyo.az page, a Poster
-// menu.ps.me page, or any site that carries schema.org Product data (odessadoner.com/menu).
+// menu.ps.me page, a qrmenyu.az menu (with its sizes), or any site that carries schema.org Product data (odessadoner.com/menu).
 //
 // One config per company in scripts/configs/<company>.json.
 
-export type Source = 'clopos' | 'poster' | 'clopos-page' | 'monyo' | 'psme' | 'jsonld';
+export type Source = 'clopos' | 'poster' | 'clopos-page' | 'monyo' | 'psme' | 'qrmenyu' | 'jsonld';
 type Kind = 'meal' | 'product' | 'set';
 
 interface PosterSheet {
@@ -167,20 +167,28 @@ export function convertMenuPage(html: string, pageUrl: string, cfg: ConvertConfi
   const host = new URL(pageUrl).hostname;
   const notes: string[] = [];
   let products;
-  if (!host.endsWith('clopos.menu')) products = pageProducts(html, pageUrl);
-  else {
+  if (host.endsWith('clopos.menu')) {
     const menu = cloposMenu(html);
     products = menu.products;
     if (menu.noCategory.length) notes.push(`${menu.noCategory.length} products in no category (not on their e-menu) left out: ${menu.noCategory.join(', ')}`);
     if (menu.sameName.length) notes.push(`Same name twice, the first kept: ${menu.sameName.join(', ')}`);
+  } else if (host.endsWith('qrmenyu.az')) {
+    const menu = qrmenyuMenu(html, pageUrl);
+    products = menu.products;
+    if (menu.addOns.length) notes.push(`Add-ons not imported (add them as modifiers in admin): ${menu.addOns.join(', ')}`);
+    if (menu.sameChoice.length) notes.push(`Same choice twice on the site, numbered — check with the owner: ${menu.sameChoice.join(', ')}`);
+  } else {
+    products = pageProducts(html, pageUrl);
   }
   const items: Item[] = products.map(p => {
     const name = applyRenames(p.name, cfg.rename);
     const category = applyRenames(p.category, cfg.rename);
-    return { category, name, price: p.price, cost: null, kind: kindOf(category, name), variants: [] };
+    const variants = (p.sizes ?? []).map(s => ({ name: applyRenames(s.name, cfg.rename), price: s.price }));
+    return { category, name, price: variants.length ? null : p.price, cost: null, kind: kindOf(category, name), variants };
   });
-  if (items.length === 0) throw new Error('No products found on the page. Is it a Clopos, monyo.az or menu.ps.me link, or a site with schema.org Product data?');
-  const source: Source = host.endsWith('clopos.menu') ? 'clopos-page' : host.endsWith('monyo.az') ? 'monyo' : host === 'menu.ps.me' ? 'psme' : 'jsonld';
+  if (items.length === 0) throw new Error('No products found on the page. Is it a Clopos, monyo.az, menu.ps.me or qrmenyu.az link, or a site with schema.org Product data?');
+  const source: Source = host.endsWith('clopos.menu') ? 'clopos-page' : host.endsWith('monyo.az') ? 'monyo'
+    : host === 'menu.ps.me' ? 'psme' : host.endsWith('qrmenyu.az') ? 'qrmenyu' : 'jsonld';
   return toResult(items, cfg, source, notes);
 }
 

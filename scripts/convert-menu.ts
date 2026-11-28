@@ -12,6 +12,7 @@
  *   npm run convert -- --company ss-lounge --url https://sslounge.clopos.menu/az/1/home
  *   npm run convert -- --company cinar --url "https://monyo.az/v4/?r=cinarrestoran"
  *   npm run convert -- --company cinar-lounge --url https://menu.ps.me/SWoDd4Ipp8E
+ *   npm run convert -- --company burju --url "https://qrmenyu.az/r/burju?lang=az"
  *
  *   // Or the restaurant's own site, when it carries schema.org Product data:
  *   npm run convert -- --company odessa-doner --url https://odessadoner.com/menu
@@ -39,7 +40,7 @@ async function main() {
   const productsFile = arg('--products');
   const pageUrl = arg('--url');
   if (!company || (!file && !pageUrl)) {
-    console.error('Usage: npm run convert -- --company <name> (--file <path> [--products <path>] | --url <Clopos, monyo.az or menu.ps.me link>)');
+    console.error('Usage: npm run convert -- --company <name> (--file <path> [--products <path>] | --url <Clopos, monyo.az, menu.ps.me or qrmenyu.az link>)');
     process.exit(1);
   }
   for (const f of [file, productsFile]) {

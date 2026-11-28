@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { parseMenuFile } from '@/lib/excel';
 import { convertMenu, convertMenuPage, detectSource, type ConvertConfig } from '@/lib/menu-convert';
 import { menuTextWorkbook } from '@/lib/menu-text';
-import { menuPageUrl } from '@/lib/menu-images';
+import { menuPageUrl, parseMenuPage } from '@/lib/menu-images';
 
 function book(sheets: Record<string, unknown[][]>): XLSX.WorkBook {
   const wb = XLSX.utils.book_new();
@@ -206,6 +206,61 @@ describe('convertMenuPage (a monyo.az link)', () => {
       ['Kabablar', 'Tikə & Kartof', 10.5, 'Yemək'],
       ['Sərin İçkilər', 'Kola', 2, 'Məhsul'],
     ]);
+  });
+});
+
+describe('convertMenuPage (a qrmenyu.az link)', () => {
+  const card = (id: number, name: string, img = '') => `
+    <div id="qrm-item-${id}" tabindex="-1" class="item ">${img}
+      <div class="item__body"><h3 class="item__title">${name}</h3>
+        <div class="qrm-inline-panel" id="qrm-panel-${id}"></div></div></div>`;
+  const section = (id: number, title: string, cards: string) =>
+    `<section class="qrm-section" id="cat_${id}"><h2 class="qrm-section-title">${title}</h2><div class="qrm-items-grid">${cards}</div></section>`;
+  const items = {
+    // Number keys come back sorted by id, so 9 would come first without the page order.
+    '9': { id: 9, name: 'Kola', basePriceNotFormated: 300, has_variants: false, extras: [], variants: [] },
+    '20': { id: 20, name: 'Tabaka', basePriceNotFormated: 1500, has_variants: false, extras: [], variants: [] },
+    '21': { id: 21, name: 'Çörək', basePriceNotFormated: 0, has_variants: false, variants: [],
+      extras: [{ name: 'Təndir', price: 150 }, { name: 'Assorti', price: 250 }] },
+    '22': { id: 22, name: 'İveriya', basePriceNotFormated: 0, has_variants: false, variants: [],
+      extras: [{ name: 'Qaynadılmış', price: 500 }, { name: 'Qaynadılmış', price: 500 }] },
+    '23': { id: 23, name: 'Pizza', basePriceNotFormated: 1000, has_variants: false, variants: [],
+      extras: [{ name: 'Pendir əlavə', price: 100 }] },
+    '24': { id: 24, name: 'Ayran', basePriceNotFormated: 0, has_variants: true, extras: [],
+      variants: [{ id: 1, price: 200, options: '{"1":"0.5L"}' }, { id: 2, price: 350, options: '{"1":"1L"}' }] },
+  };
+  const page = section(1, 'Ət &amp; Toyuq', card(20, 'Tabaka', '<img class="item__img" src="/uploads/tabaka.jpg">') + card(21, 'Çörək') + card(22, 'İveriya') + card(23, 'Pizza'))
+    + section(2, 'İçkilər', card(9, 'Kola') + card(24, 'Ayran'))
+    + `<script>Object.assign(items, ${JSON.stringify(items)});</script>`;
+  const URL_ = 'https://qrmenyu.az/r/burju?lang=az';
+
+  it('reads the items in page order under their section, prices from qəpik, choices of a 0-price item as sizes', () => {
+    const result = convertMenuPage(page, URL_, { name: 'Burju', productCategories: ['İçkilər'] });
+    expect(result.source).toBe('qrmenyu');
+    expect(result.rows.map(r => [r['Kateqoriya'], r['Məhsul'], r['Qiymət (₼)'], r['Növ'], r['Variantlar']])).toEqual([
+      ['Ət & Toyuq', 'Tabaka', 15, 'Yemək', ''],
+      ['Ət & Toyuq', 'Çörək', 1.5, 'Yemək', 'Təndir=1.5 | Assorti=2.5'],
+      ['Ət & Toyuq', 'İveriya', 5, 'Yemək', 'Qaynadılmış=5 | Qaynadılmış 2=5'],
+      ['Ət & Toyuq', 'Pizza', 10, 'Yemək', ''],
+      ['İçkilər', 'Kola', 3, 'Məhsul', ''],
+      ['İçkilər', 'Ayran', 2, 'Məhsul', '0.5L=2 | 1L=3.5'],
+    ]);
+    expect(result.notes.join('\n')).toMatch(/Add-ons not imported.*Pizza/);
+    expect(result.notes.join('\n')).toMatch(/Same choice twice.*İveriya: Qaynadılmış/);
+  });
+
+  it('gives the picture script each card\'s own picture', () => {
+    const pics = parseMenuPage(page, URL_);
+    expect(pics.find(p => p.name === 'Tabaka')?.imageUrl).toBe('https://qrmenyu.az/uploads/tabaka.jpg');
+    expect(pics.find(p => p.name === 'Kola')?.imageUrl).toBeNull();
+  });
+
+  it('the file it makes passes the admin import', async () => {
+    const result = convertMenuPage(page, URL_, { name: 'Burju' });
+    const buf: Buffer = XLSX.write(menuTextWorkbook(result), { type: 'buffer', bookType: 'xlsx' });
+    const preview = await parseMenuFile(new File([new Uint8Array(buf)], 'menu.xlsx'), [], []);
+    expect(preview.errors).toEqual([]);
+    expect(preview.newItems).toHaveLength(6);
   });
 });
 
