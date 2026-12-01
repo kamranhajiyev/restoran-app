@@ -15,8 +15,10 @@ contextBridge.exposeInMainWorld('posNative', {
   // Present only inside the desktop app. The web build checks for it to decide
   // whether this machine is the one that drives the kitchen printers.
   isDesktop: true,
-  print: (ip: string, port: number, bytes: Uint8Array, timeoutMs?: number): Promise<void> =>
-    ipcRenderer.invoke('printer:send', ip, port, bytes, timeoutMs),
+  // avoid: the other sexes' printer IPs, which a search for a moved printer
+  // must never land on (electron/printer-find.ts).
+  print: (ip: string, port: number, bytes: Uint8Array, timeoutMs?: number, avoid?: string[]): Promise<void> =>
+    ipcRenderer.invoke('printer:send', ip, port, bytes, timeoutMs, avoid),
   // The network printers this machine can see, for filling in a sex's IP.
   scanPrinters: (): Promise<string[]> => ipcRenderer.invoke('printer:scan'),
   // A kitchen printer found at a new IP (electron/printer-find.ts).

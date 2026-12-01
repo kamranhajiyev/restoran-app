@@ -4,7 +4,7 @@
 
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { due, normalizeMac, parseArpTable, SEARCH_EVERY_MS, stationIdsAt, whereIsNow } from '@/lib/printer-mac';
+import { due, newAddress, normalizeMac, parseArpTable, SEARCH_EVERY_MS, stationIdsAt, whereIsNow } from '@/lib/printer-mac';
 
 const WINDOWS = `
 Interface: 192.168.1.20 --- 0x7
@@ -77,10 +77,39 @@ describe('the exe uses it', () => {
 
   it('tries the saved address first, and searches only after it failed', () => {
     const body = find.slice(find.indexOf('export async function sendFinding'));
-    expect(body.indexOf('await sendToPrinter(ip,')).toBeLessThan(body.indexOf('await find(ip)'));
+    expect(body.indexOf('await sendToPrinter(ip,')).toBeLessThan(body.indexOf('await find(ip, others)'));
   });
 
   it('the page saves the new address', () => {
     expect(readFileSync('lib/desktopPrint.ts', 'utf8')).toMatch(/onPrinterMoved\?\.\(m => void savePrinterMove\(auth, m\)\)/);
+  });
+});
+
+describe('where a moved printer may be printed to (review, 2026-12-01)', () => {
+  const table = new Map([['192.168.1.50', 'AABBCCDDEEFF'], ['192.168.1.57', 'AABBCCDDEEFF']]);
+
+  it("never another sex's printer: two printers behind one extender share its MAC", () => {
+    // Bar (.51) is off; the only answer with that MAC is the kitchen's .50.
+    const one = new Map([['192.168.1.50', 'AABBCCDDEEFF']]);
+    expect(newAddress(one, 'AABBCCDDEEFF', ['192.168.1.50'], '192.168.1.51', ['192.168.1.50'])).toBeNull();
+  });
+
+  it('takes the one new address that is nobody else\'s', () => {
+    const one = new Map([['192.168.1.57', 'AABBCCDDEEFF']]);
+    expect(newAddress(one, 'AABBCCDDEEFF', ['192.168.1.57'], '192.168.1.51', ['192.168.1.50'])).toBe('192.168.1.57');
+  });
+
+  it('not two at once, and not the address that just failed', () => {
+    expect(newAddress(table, 'AABBCCDDEEFF', ['192.168.1.50', '192.168.1.57'], '192.168.1.51', [])).toBeNull();
+    const same = new Map([['192.168.1.51', 'AABBCCDDEEFF']]);
+    expect(newAddress(same, 'AABBCCDDEEFF', ['192.168.1.51'], '192.168.1.51', [])).toBeNull();
+  });
+
+  it('the exe passes the other sexes\' IPs, and never searches while a waiter waits', () => {
+    const find = readFileSync('electron/printer-find.ts', 'utf8');
+    expect(find).toMatch(/newAddress\(await arpTable\(\), mac, answering, ip, others\)/);
+    expect(find).toMatch(/if \(wait !== undefined\) throw err;\s*const to = await find/);
+    expect(readFileSync('electron/main.ts', 'utf8')).toMatch(/\}, others\);/);
+    expect(readFileSync('lib/desktopPrint.ts', 'utf8')).toMatch(/undefined, others\);/);
   });
 });

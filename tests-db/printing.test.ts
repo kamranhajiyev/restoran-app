@@ -170,6 +170,18 @@ describe('kitchen tickets', () => {
     expect((await failures()).body.orderIds).not.toContain(orderId);
   });
 
+  it('"Yenidən çap" prints a ticket over an hour old, which a till no longer takes by itself', async () => {
+    expect((await send(addItems, { orderId, items: [line(randomUUID(), 'Autotest kabab', kebabId, 1)] })).body.ok).toBe(true);
+    const [job] = await claim();
+    const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60_000).toISOString();
+    await admin.from('print_jobs').update({ status: 'failed', attempts: 5, claimed_at: null, created_at: twoHoursAgo }).eq('id', job.id);
+    expect(await claim()).toEqual([]);
+    expect((await send(retryJobs, { orderId })).body).toEqual({ ok: true });
+    const [back] = await claim();
+    expect(back?.id).toBe(job.id);
+    await send(reportJob, { id: back.id, outcome: { result: 'printed' } });
+  });
+
   it('make no cancel slip when a paid order is deleted, even after a restore', async () => {
     const cancels = async () => (await jobsOfOrder()).filter(j => j.kind === 'cancel').length;
     const before = await cancels();

@@ -127,7 +127,7 @@ export interface OutboxEntry {
 
 export interface PosNative {
   isDesktop: true;
-  print(ip: string, port: number, bytes: Uint8Array, timeoutMs?: number): Promise<void>;
+  print(ip: string, port: number, bytes: Uint8Array, timeoutMs?: number, avoid?: string[]): Promise<void>;
   /** Network printers answering on port 9100. Absent in installers before 0.3.7. */
   scanPrinters?(): Promise<string[]>;
   /** A kitchen printer found at a new IP (electron/printer-find.ts). Absent in older installers. */
@@ -409,8 +409,11 @@ async function runJob(source: JobSource, job: ClaimedJob): Promise<void> {
 
   try {
     const known = await tables();
+    // The other sexes' printers: a search for this one, moved, must never
+    // settle on one of them (two printers behind one Wi-Fi extender share a MAC).
+    const others = [...(await stations()).values()].map(s => s.ip).filter((ip): ip is string => !!ip && ip !== station.ip);
     await printTo(native, station.ip, station.port,
-      await buildStationTicketRaster(job.payload, id => tableTitle(known.tables, id, undefined, known.halls)));
+      await buildStationTicketRaster(job.payload, id => tableTitle(known.tables, id, undefined, known.halls)), undefined, others);
   } catch (err) {
     const attempts = job.attempts + 1;
     const message = err instanceof Error ? err.message : String(err);
@@ -538,7 +541,10 @@ export async function printKitchenNow(t: KitchenTicket): Promise<OrderItem[]> {
       for (const { i } of lines) printed.set(i, (printed.get(i) ?? new Set()).add(stationId));
     } catch (err) {
       console.error(`[print] till → ${station.name}: ${err instanceof Error ? err.message : String(err)}`);
-      missed = true;
+      // A "USB" sex on a device with no USB printer is not a missed ticket: the
+      // till with the printer takes it from the queue. Only a printer this
+      // machine should reach and could not is worth the red warning.
+      if (!isUsbPrinter(station.printerIp) || await usbPrinterReady()) missed = true;
     }
   }
   if (missed) t.onMissed?.();
@@ -615,10 +621,10 @@ export async function printNoteNow(t: NoteTicket): Promise<string[]> {
 }
 
 /** A sex's ticket to wherever its printer is: the network, or this till's USB printer. */
-function printTo(native: PosNative | undefined, ip: string, port: number, bytes: Uint8Array, timeoutMs?: number): Promise<void> {
+function printTo(native: PosNative | undefined, ip: string, port: number, bytes: Uint8Array, timeoutMs?: number, avoid?: string[]): Promise<void> {
   if (isUsbPrinter(ip)) return printRawToUsb(bytes);
   if (!native) return Promise.reject(new Error('no network printing in a browser'));
-  return native.print(ip, port, bytes, timeoutMs);
+  return native.print(ip, port, bytes, timeoutMs, avoid);
 }
 
 // A browser takes only what its own USB printer can print, and only while one

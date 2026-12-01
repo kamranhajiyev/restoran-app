@@ -417,7 +417,7 @@ if (isDriverHelper()) {
     console.log(BUNDLED ? `[pos] serving the bundled till from ${BUNDLE}` : `[pos] loading ${APP_URL}`);
     if (BUNDLED) console.log(`[pos] syncing with ${API_URL}`);
 
-    ipcMain.handle('printer:send', async (_event, ip: unknown, port: unknown, bytes: unknown, timeoutMs: unknown) => {
+    ipcMain.handle('printer:send', async (_event, ip: unknown, port: unknown, bytes: unknown, timeoutMs: unknown, avoid: unknown) => {
       // The renderer is a remote page. Validate rather than trust it: this
       // handler opens sockets to arbitrary addresses on the local network.
       if (typeof ip !== 'string' || !ip) throw new Error('bad printer ip');
@@ -429,11 +429,12 @@ if (isDriverHelper()) {
       // the answer; see printKitchenNow in lib/desktopPrint.ts.
       const wait = typeof timeoutMs === 'number' && timeoutMs >= 500 && timeoutMs <= 10_000
         ? timeoutMs : undefined;
+      const others = Array.isArray(avoid) ? avoid.filter((a): a is string => typeof a === 'string') : [];
       // Finds the printer again when the router gave it a new IP, and tells the
       // page so it saves the new one; see electron/printer-find.ts.
       await sendFinding(ip, port, bytes, wait, (from, to) => {
         for (const w of BrowserWindow.getAllWindows()) w.webContents.send('printer:moved', { from, to });
-      });
+      }, others);
     });
 
     // The "Axtar" button beside the sexes' printer IPs. See electron/printer-scan.ts.

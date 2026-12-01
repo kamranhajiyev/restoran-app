@@ -35,7 +35,7 @@ export const metadata: Metadata = {
     siteName: 'possiblle',
     locale: 'az_AZ',
     url: '/',
-    title: 'possiblle — Restoran idarəetmə sistemi',
+    title: 'Possiblle — Kassa və idarəetmə sistemi',
     description: DESCRIPTION,
   },
 };

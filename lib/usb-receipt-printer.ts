@@ -18,6 +18,15 @@ export const RECEIPT_CHIP_VENDORS: ReadonlySet<number> = new Set([
   0x28e9, // GigaDevice — newer Xprinter boards
   0x0fe6, // ICS — generic POS-58 / POS-80
   0x6868, // Gainscha / generic POS
+  // Added 2026-12-01 after review: receipt printers that the first list left
+  // without the driver prompt. Makers that build only POS/label printers, and
+  // the CH340 chip cheap ones use — still only when they declare a printer.
+  0x0519, // Star Micronics
+  0x1d90, // Citizen
+  0x1504, // Bixolon
+  0x154f, // SNBC
+  0x20d1, // HPRT / Rongta boards
+  0x1a86, // WCH CH340/CH34x — cheap POS-58 / POS-80
 ]);
 
 /** Epson makes office printers too, so only its TM receipt interface (UB-U05: TM-T20/T70/T88) counts. */

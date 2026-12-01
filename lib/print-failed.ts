@@ -22,13 +22,19 @@ export function isUnprinted(job: { status: string; attempts: number }): boolean 
 // The same rule as a PostgREST filter: (failed or tried) and not printed.
 const TRIED = 'status.eq.failed,attempts.gt.0';
 
+// Only tickets from the last three days: the seller page shows today's orders
+// and older open ones, and without a limit every till read the restaurant's
+// whole print history every few seconds, a history that only grows.
+export const SHOWN_FOR_MS = 3 * 24 * 60 * 60_000;
+
 /** Ids of orders with an unprinted ticket, or null when the read failed. */
 export async function unprintedOrders(db: SupabaseClient, companyId: string): Promise<string[] | null> {
   const { data, error } = await db.from('print_jobs')
     .select('order_id')
     .eq('company_id', companyId)
     .neq('status', 'printed')
-    .or(TRIED);
+    .or(TRIED)
+    .gte('created_at', new Date(Date.now() - SHOWN_FOR_MS).toISOString());
   if (error || !data) return null;
   return [...new Set(data.map(r => r.order_id as string))];
 }
@@ -36,10 +42,14 @@ export async function unprintedOrders(db: SupabaseClient, companyId: string): Pr
 /**
  * Put an order's unprinted tickets back for five fresh tries. A ticket a till
  * is printing right now is left alone, or it could come out twice.
+ *
+ * created_at moves to now: a till takes only tickets made in the last hour
+ * (lib/print-claim.ts), so "Yenidən çap" on an older order printed nothing and
+ * the warning went away anyway (review, 2026-12-01).
  */
 export async function retryUnprinted(db: SupabaseClient, companyId: string, orderId: string): Promise<string | null> {
   const { error } = await db.from('print_jobs')
-    .update({ status: 'pending', attempts: 0, error: null, claimed_at: null })
+    .update({ status: 'pending', attempts: 0, error: null, claimed_at: null, created_at: new Date().toISOString() })
     .eq('company_id', companyId)
     .eq('order_id', orderId)
     .in('status', ['failed', 'pending'])

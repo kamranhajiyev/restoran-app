@@ -50,6 +50,20 @@ export function whereIsNow(table: Map<string, string>, mac: string, answering: s
   return hits.length === 1 ? hits[0] : null;
 }
 
+/**
+ * The new address to print at, or null. Not the address that just failed, and
+ * never another sex's printer: two printers behind one Wi-Fi extender show the
+ * extender's MAC, and with the bar printer off the search found the kitchen's,
+ * printed bar tickets there and moved the bar's IP onto it (review, 2026-12-01).
+ */
+export function newAddress(
+  table: Map<string, string>, mac: string, answering: string[], from: string, others: string[],
+): string | null {
+  const found = whereIsNow(table, mac, answering);
+  if (!found || found === from || others.includes(found)) return null;
+  return found;
+}
+
 /** How long after one search the next may run: a printer that is simply
  *  switched off must not have the network searched for every ticket. */
 export const SEARCH_EVERY_MS = 60_000;

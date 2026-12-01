@@ -30,6 +30,14 @@ describe('which USB printers the exe treats as receipt printers', () => {
     expect(isReceiptPrinterUsb({ vid: 0x04b8, pid: 0x0202, printerClass: true })).toBe(true); // Epson TM
   });
 
+  it('takes the other receipt makers too, not only Xprinter chips (review, 2026-12-01)', () => {
+    for (const vid of [0x0519, 0x1d90, 0x1504, 0x154f, 0x20d1, 0x1a86]) {
+      expect(isReceiptPrinterUsb(printer(vid)), vid.toString(16)).toBe(true);
+    }
+    // A CH340 that is not a printer (an Arduino, a scale's serial cable) stays alone.
+    expect(isReceiptPrinterUsb({ vid: 0x1a86, pid: 0x7523, printerClass: false })).toBe(false);
+  });
+
   it('never by vendor alone: a scale on a receipt chip is not a printer', () => {
     expect(isReceiptPrinterUsb({ vid: 0x0483, pid: 0x5740, printerClass: false })).toBe(false);
   });

@@ -17,7 +17,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sendToPrinter } from '../lib/tcp-print';
-import { due, LEARN_EVERY_MS, parseArpTable, SEARCH_EVERY_MS, whereIsNow } from '../lib/printer-mac';
+import { due, LEARN_EVERY_MS, newAddress, parseArpTable, SEARCH_EVERY_MS } from '../lib/printer-mac';
 import { scanPrinters } from './printer-scan';
 
 let file = '';
@@ -65,15 +65,14 @@ async function learn(ip: string): Promise<void> {
   }
 }
 
-async function find(ip: string): Promise<string | null> {
+async function find(ip: string, others: string[]): Promise<string | null> {
   const mac = macs[ip];
   if (!mac) return null;
   const now = Date.now();
   if (!due(searchedAt.get(ip), now, SEARCH_EVERY_MS)) return null;
   searchedAt.set(ip, now);
   const answering = await scanPrinters();
-  const found = whereIsNow(await arpTable(), mac, answering);
-  return found && found !== ip ? found : null;
+  return newAddress(await arpTable(), mac, answering, ip, others);
 }
 
 /**
@@ -86,6 +85,7 @@ export async function sendFinding(
   bytes: Uint8Array,
   wait: number | undefined,
   moved: (from: string, to: string) => void,
+  others: string[] = [],
 ): Promise<void> {
   const known = movedTo.get(ip);
   if (known) {
@@ -102,7 +102,11 @@ export async function sendFinding(
     void learn(ip);
     return;
   } catch (err) {
-    const to = await find(ip).catch(() => null);
+    // A waiter is standing at the till for this answer (printKitchenNow's short
+    // wait): no search, which takes seconds. The queue's try a moment later
+    // searches, with no one waiting on it.
+    if (wait !== undefined) throw err;
+    const to = await find(ip, others).catch(() => null);
     if (!to) throw err;
     await sendToPrinter(to, port, bytes, wait);
     movedTo.set(ip, to);

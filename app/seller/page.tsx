@@ -1502,6 +1502,9 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
     if (err) { showAlert('Yenidən çap alınmadı: ' + err); return; }
     setServerFailed(prev => { const next = new Set(prev); next.delete(orderId); return next; });
     setMissedHere(prev => { const next = new Map(prev); next.delete(orderId); return next; });
+    // A requeued ticket sends no signal (only new ones do), so a till that
+    // prints would wait for its slow poll. This one asks at once.
+    if (collectsTickets()) void drainPrintQueue();
     flashSaved();
   }
 
