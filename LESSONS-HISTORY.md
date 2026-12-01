@@ -594,3 +594,17 @@ seen (pullNewOrders), so an order it already held kept its old status until the
 five-minute sweep. The same request now also asks which of its open orders were
 closed (closedIds on /api/public-orders) and closes them here, except orders
 with writes not yet sent. No extra request.
+
+**When something fails, is the person told within seconds, on every kind of
+till (logged in, link only, exe, phone)?**
+Natiq, 2026-12-01: he switched the kitchen printer off and sent two or three
+orders; the red "Sexə çıxmadı — printer cavab vermir" never appeared, on LAN or
+USB. Three things stacked up. The till's own print failed after 1.5 s and said
+nothing, handing the ticket to the queue. The queue marked it "failed" only after
+five tries, a minute or more. And the seller page looked for failed tickets only
+when the order list changed, and only under a login, so a till opened with just
+its terminal link never looked at all. Now one failed try counts
+(lib/print-failed.ts), the till's own failed print marks the order at once
+(printKitchenNow onMissed), the page asks every 8 s, and a link-only till asks
+through /api/print-failures (and requeues through /api/retry-print-jobs). A sex
+with no printer IP is never tried, so it never warns.

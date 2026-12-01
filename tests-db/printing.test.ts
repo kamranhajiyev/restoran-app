@@ -19,6 +19,8 @@ import { POST as addItems } from '@/app/api/add-order-items/route';
 import { POST as updateQty } from '@/app/api/update-order-item-qty/route';
 import { POST as claimJobs } from '@/app/api/claim-print-jobs/route';
 import { POST as reportJob } from '@/app/api/report-print-job/route';
+import { POST as printFailures } from '@/app/api/print-failures/route';
+import { POST as retryJobs } from '@/app/api/retry-print-jobs/route';
 import { admin, companyA, companyB, ownerB, sellerA } from './setup';
 
 const NOTE = 'Autotest çap';
@@ -148,6 +150,24 @@ describe('kitchen tickets', () => {
     expect(await claim()).toEqual([]);
     const { data } = await admin.from('print_jobs').select('status, attempts, error').eq('id', job.id).single();
     expect(data).toEqual({ status: 'failed', attempts: 5, error: 'printer off' });
+  });
+
+  it('show on a till with only its link after one failed try, and come back with "Yenidən çap"', async () => {
+    const failures = async (token = tokenB, companyId = companyB.id) => send(printFailures, {}, token, companyId);
+    expect((await failures()).body.orderIds).toContain(orderId);
+    // Another restaurant's link sees nothing of ours, and cannot requeue it.
+    expect((await failures(tokenA, companyB.id)).status).toBe(403);
+    expect((await failures(tokenA, companyA.id)).body.orderIds ?? []).not.toContain(orderId);
+    expect((await send(retryJobs, { orderId }, tokenA, companyB.id)).status).toBe(403);
+
+    expect((await send(retryJobs, { orderId })).body).toEqual({ ok: true });
+    expect((await failures()).body.orderIds).not.toContain(orderId);
+    const [job] = await claim();
+    await send(reportJob, { id: job.id, outcome: { result: 'failed', attempts: 1, error: 'printer off', giveUp: false } });
+    expect((await failures()).body.orderIds).toContain(orderId);
+    const [again] = await claim();
+    await send(reportJob, { id: again.id, outcome: { result: 'printed' } });
+    expect((await failures()).body.orderIds).not.toContain(orderId);
   });
 
   it('make no cancel slip when a paid order is deleted, even after a restore', async () => {

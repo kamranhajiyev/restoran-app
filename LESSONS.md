@@ -159,6 +159,11 @@ it?**
 Natiq, Test Restoran PR, 2026-11-23: a phone open beside the exe took USB kitchen slips it could not print; they came out 1-3 minutes late.
 Guard: `ownsUsbTickets`, `tests/usb-tickets-owner.test.ts`
 
+**When something fails, is the person told within seconds, on every kind of
+till (logged in, link only, exe, phone)?**
+Natiq, 2026-12-01: printer off, three orders sent, and the red "Sexə çıxmadı" never showed; it waited for five tries and needed a login.
+Guard: `lib/print-failed`, `tests/print-failed.test.ts`, `tests-db/printing.test.ts`
+
 **Does this hold a device, file or port that another program on the same PC
 also needs? Take it for the job and let go after.**
 Ani Coffeeshop, 2026-11-18: the till open in Chrome held the USB printer, so the exe could not print.

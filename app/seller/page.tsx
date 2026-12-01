@@ -1454,28 +1454,55 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
   // ── Failed station tickets ──────────────────────────────────────────────────
   // The agent gives up after five attempts. If the waiter isn't told, the order
   // simply never gets cooked and nobody finds out until the customer asks.
-  const [printFailed, setPrintFailed] = useState<Set<string>>(new Set());
+  // Once a try has failed, not after all five (lib/print-failed.ts), and asked
+  // every few seconds, not only when the order list changes: a waiter who
+  // switched the printer off and sent three orders saw no warning at all
+  // (Natiq, 2026-12-01).
+  const [serverFailed, setServerFailed] = useState<Set<string>>(new Set());
+  // Orders whose ticket this till just failed to print itself (printKitchenNow),
+  // shown at once, until the server's answer takes over or 30 s pass.
+  const [missedHere, setMissedHere] = useState<Map<string, number>>(new Map());
+  const printFailed = useMemo(() => new Set([...serverFailed, ...missedHere.keys()]), [serverFailed, missedHere]);
+  const markPrintMissed = useCallback((orderId: string) => {
+    setMissedHere(prev => new Map(prev).set(orderId, Date.now()));
+  }, []);
 
-  useEffect(() => {
-    // print_jobs is behind RLS, so this needs a session — which the terminal link
-    // has whenever it runs on a machine somebody signed in on, the register being
-    // exactly that. Without one the query returns nothing rather than failing, but
-    // asking at all is pointless.
+  // print_jobs is behind RLS: a till signed in asks under its session, one with
+  // only its terminal link through a route that checks the link. A session of
+  // another company asks nothing — a terminal link must not show another
+  // restaurant's warnings.
+  const printLink = useMemo(() => {
     const companyId = getSession()?.companyId;
-    if (!companyId || (overrideCompanyId && overrideCompanyId !== companyId)) return;
-    let alive = true;
-    fetchFailedPrintOrders().then(ids => { if (alive) setPrintFailed(new Set(ids)); });
-    return () => { alive = false; };
-  }, [overrideCompanyId, orders]);
+    if (companyId) return overrideCompanyId && overrideCompanyId !== companyId ? null : { link: undefined };
+    if (overrideCompanyId && overrideToken) return { link: { companyId: overrideCompanyId, token: overrideToken } };
+    return null;
+  }, [overrideCompanyId, overrideToken]);
+
+  const refreshPrintFailed = useCallback(async () => {
+    if (!printLink) return;
+    const ids = await fetchFailedPrintOrders(printLink.link);
+    if (!ids) return;   // could not ask: keep what is shown
+    setServerFailed(new Set(ids));
+    setMissedHere(prev => {
+      const next = new Map([...prev].filter(([id, at]) => !ids.includes(id) && Date.now() - at < 30_000));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [printLink]);
+
+  useEffect(() => { refreshPrintFailed(); }, [refreshPrintFailed, orders]);
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') refreshPrintFailed();
+    }, 8_000);
+    return () => clearInterval(timer);
+  }, [refreshPrintFailed]);
 
   async function handleReprint(orderId: string) {
-    const err = await retryPrintJobs(orderId);
+    const err = await retryPrintJobs(orderId, printLink?.link);
     if (err) { showAlert('Yenidən çap alınmadı: ' + err); return; }
-    setPrintFailed(prev => { const next = new Set(prev); next.delete(orderId); return next; });
+    setServerFailed(prev => { const next = new Set(prev); next.delete(orderId); return next; });
+    setMissedHere(prev => { const next = new Map(prev); next.delete(orderId); return next; });
     flashSaved();
-    // The agent may fail again on a still-dead printer, so don't just trust the
-    // optimistic clear — re-check once it has had time to try.
-    setTimeout(() => { fetchFailedPrintOrders().then(ids => setPrintFailed(new Set(ids))); }, 8000);
   }
 
   async function enableSound() {
@@ -2636,6 +2663,7 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
         items: newItems,
         menu,
         tableName: id => tableTitle(tables, id, undefined, halls),
+        onMissed: () => markPrintMissed(orderId),
       });
     }
     const saveError = overrideCompanyId
@@ -2836,6 +2864,7 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
           items: order.items,
           menu,
           tableName: id => tableTitle(tables, id, undefined, halls),
+          onMissed: () => markPrintMissed(order.id),
         });
       }
     }

@@ -459,6 +459,11 @@ export interface KitchenTicket {
   items: OrderItem[];
   menu: MenuItem[];
   tableName: (id: number) => string;
+  /**
+   * A sex with a printer did not take its ticket. The queue still tries again,
+   * but the waiter is told now, not after the queue's tries (Natiq, 2026-12-01).
+   */
+  onMissed?: () => void;
 }
 
 /** The number this till's database will give the next order, or null off the desktop. */
@@ -504,6 +509,7 @@ export async function printKitchenNow(t: KitchenTicket): Promise<OrderItem[]> {
   });
 
   const printed = new Map<number, Set<string>>();
+  let missed = false;
   const at = new Date().toISOString();
   // One at a time: two stations often share one printer, and two tickets on
   // the same socket at once come out as one unreadable slip.
@@ -532,8 +538,10 @@ export async function printKitchenNow(t: KitchenTicket): Promise<OrderItem[]> {
       for (const { i } of lines) printed.set(i, (printed.get(i) ?? new Set()).add(stationId));
     } catch (err) {
       console.error(`[print] till → ${station.name}: ${err instanceof Error ? err.message : String(err)}`);
+      missed = true;
     }
   }
+  if (missed) t.onMissed?.();
 
   // printedStationId alone is what a server from before printed_station_ids
   // reads, so a line that went to one sex still carries it.

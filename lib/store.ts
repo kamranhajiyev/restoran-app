@@ -14,7 +14,8 @@ import type { LeftStock } from './kind-change';
 import type { StockTrashResult } from './stock-trash';
 import { loginEventFromRow, type LoginEvent } from './login-events';
 import { supabase } from './supabase';
-import { ADD_ORDER, localWrite, RETURN_MOVEMENT, type LocalWrite } from './till-write';
+import { ADD_ORDER, localWrite, RETURN_MOVEMENT, tillPost, type LocalWrite } from './till-write';
+import { retryUnprinted, unprintedOrders } from './print-failed';
 import type { TillSettings } from './desktopPrint';
 import { cleanRules, type TillRules } from './till-rules';
 import { cleanOrderTypes, menuPriceColumn, orderTypeColumns, type OrderType } from './order-types';
@@ -553,33 +554,36 @@ export async function assignItemsToStation(itemIds: string[], stationId: string 
 
 // Orders whose kitchen/bar ticket never came out. A ticket that vanishes in
 // silence is worse than having no printer at all, so the seller screen shows it.
-export async function fetchFailedPrintOrders(): Promise<string[]> {
+/** A till with only its terminal link asks through these routes; see lib/print-failed.ts. */
+export type PrintLink = { companyId: string; token: string };
+
+// Orders with a kitchen ticket that has not come out (lib/print-failed.ts).
+// null when it could not be asked, so the caller keeps what it last knew
+// instead of wiping the warnings on a dropped connection.
+export async function fetchFailedPrintOrders(link?: PrintLink): Promise<string[] | null> {
   try {
-    if (!_companyId) return [];
-    const { data, error } = await supabase
-      .from('print_jobs')
-      .select('order_id')
-      .eq('company_id', _companyId)
-      .eq('status', 'failed');
-    if (error || !data) return [];
-    return [...new Set(data.map(r => r.order_id as string))];
+    if (link) {
+      const res = await tillPost<{ ok: boolean; orderIds?: string[] }>('/api/print-failures', link);
+      return res.ok ? res.orderIds ?? [] : null;
+    }
+    if (!_companyId) return null;
+    return await unprintedOrders(supabase, _companyId);
   } catch {
-    return [];
+    return null;
   }
 }
 
-// Re-queue an order's failed tickets — paper jam, printer was off, someone
+// Re-queue an order's unprinted tickets — paper jam, printer was off, someone
 // binned the slip. The payload is untouched, so it reprints what was ordered
 // *then*, not what the order looks like now.
-export async function retryPrintJobs(orderId: string): Promise<string | null> {
+export async function retryPrintJobs(orderId: string, link?: PrintLink): Promise<string | null> {
+  if (link) {
+    const res = await tillPost<{ ok: boolean; error?: string }>('/api/retry-print-jobs', { ...link, orderId });
+    return res.ok ? null : res.error ?? 'Şəbəkə xətası';
+  }
   if (!_companyId) return 'Şirkət tapılmadı';
-  const { error } = await supabase
-    .from('print_jobs')
-    .update({ status: 'pending', attempts: 0, error: null })
-    .eq('order_id', orderId)
-    .eq('company_id', _companyId)
-    .eq('status', 'failed');
-  if (error) { console.error('[retryPrintJobs]', error); return error.message; }
+  const error = await retryUnprinted(supabase, _companyId, orderId);
+  if (error) { console.error('[retryPrintJobs]', error); return error; }
   return null;
 }
 
