@@ -17,7 +17,7 @@
 // the key; nothing here does, and nothing here can reach another company's data.
 
 import { setCompanyContext } from "@/lib/store";
-import { isOrderOpen, type MenuItem, type ModifierGroup, type OrderStatus } from "@/types";
+import { isOrderOpen, type MenuItem, type ModifierGroup, type Order, type OrderItem, type OrderStatus } from "@/types";
 import type { PosNative, TillSettings } from "./desktopPrint";
 import type { TillSignal } from "./till-signal";
 import { cacheImages } from "./till-image";
@@ -353,6 +353,46 @@ export function closedElsewhere<T extends { id: string; status: OrderStatus }>(
 }
 
 /**
+ * What of an order shows on a till: its state, its table, its money and every
+ * line. Two copies with the same print are the same to a waiter. Fields only
+ * one side keeps (tillNumber, a line's createdAt) are left out, so a local copy
+ * and the server's agree when nothing really changed.
+ */
+type PrintedOrder = Partial<Order> & { id: string; status: OrderStatus };
+export function orderPrint(o: PrintedOrder): string {
+  const v = (x: unknown) => (x === undefined || x === null || x === '' ? null : x);
+  const line = (i: OrderItem) => [
+    v(i.id), v(i.menuItem?.id), Number(i.menuItem?.price ?? 0), Number(i.quantity ?? 0),
+    v(i.modifiers), v(i.variantId), !!i.noPrint, v(i.removedAt),
+  ];
+  const lines = (list?: OrderItem[]) => (list ?? []).map(line).map(l => JSON.stringify(l)).sort();
+  return JSON.stringify([
+    o.status, v(o.tableNumber), v(o.tableName), v(o.courierId), v(o.note), v(o.staffId),
+    Number(o.discountAmount ?? 0), v(o.discountType), Number(o.serviceChargePercent ?? 0),
+    v(o.billPrintedAt), v(o.orderType), lines(o.items), lines(o.removedItems),
+  ]);
+}
+
+/**
+ * The server's copies of open orders here that someone else changed — a dish
+ * removed or added, a discount, a table move — while the order stays open.
+ * 2026-12-01 (Kamran): a dish removed on the APK showed on the exe only at the
+ * five-minute sweep. Unsent writes here win, as in closedElsewhere.
+ */
+export function editedElsewhere<T extends PrintedOrder>(
+  server: T[],
+  local: Map<string, PrintedOrder>,
+  openHere: Set<string>,
+  pending: Set<string>,
+): T[] {
+  return server.filter(o => {
+    if (!openHere.has(o.id) || pending.has(o.id) || !isOrderOpen(o)) return false;
+    const mine = local.get(o.id);
+    return !!mine && orderPrint(mine) !== orderPrint(o);
+  });
+}
+
+/**
  * Where the quick check starts reading: a little before the newest order this
  * machine holds, so an order the server stamped a moment earlier — another
  * till's clock, a slow request — is not stepped over. Nothing local yet means
@@ -393,25 +433,35 @@ export async function pullNewOrders(
   if (!db || !companyId) return 0;
   try {
     const pending = await pendingIds();
-    const held = (await db.orders(companyId, { limit: 300 })) as { orders?: { id: string; createdAt?: string; status: OrderStatus }[] };
+    const held = (await db.orders(companyId, { limit: 300 })) as { orders?: (PrintedOrder & { createdAt?: string })[] };
     const from = newOrdersSince(held.orders?.[0]?.createdAt, Date.now());
     const openHere = openOrderIds(held.orders ?? [], pending);
-    const { orders = [], closed = [] } = await serverRead<{
+    // `changed`: send back every open order asked about, not only the closed
+    // ones, so edits arrive too. A server without it answers `closed` alone,
+    // and the till then catches closings as before.
+    const { orders = [], closed = [], current } = await serverRead<{
       orders?: { id: string }[];
-      closed?: { id: string; status: OrderStatus }[];
+      closed?: PrintedOrder[];
+      current?: PrintedOrder[];
     }>(
       db, "public-orders", companyId,
-      { from, limit: "30", ...(openHere.length ? { closedIds: openHere.join(",") } : {}) },
+      { from, limit: "30", ...(openHere.length ? { closedIds: openHere.join(","), changed: "1" } : {}) },
     );
-    const shut = closed.length ? closedElsewhere(closed, new Set(openHere), await pendingIds()) : [];
+    const asked = new Set(openHere);
+    const stillPending = current || closed.length ? await pendingIds() : pending;
+    const shut = closedElsewhere(current ?? closed, asked, stillPending);
+    const edited = current
+      ? editedElsewhere(current, new Map((held.orders ?? []).map(o => [o.id, o])), asked, stillPending)
+      : [];
     let fresh: { id: string }[] = [];
     if (orders.length > 0) {
       const local = (await db.orders(companyId, { from, limit: 1000 })) as { orders?: { id: string }[] };
       fresh = unseenOrders(orders, new Set((local.orders ?? []).map(o => o.id)));
     }
-    if (fresh.length === 0 && shut.length === 0) return 0;
-    await db.putOrders(companyId, [...fresh, ...shut]);
-    return fresh.length + shut.length;
+    const changed = [...fresh, ...shut, ...edited];
+    if (changed.length === 0) return 0;
+    await db.putOrders(companyId, changed);
+    return changed.length;
   } catch {
     // The next tick, or the sweep, will carry it.
     return 0;

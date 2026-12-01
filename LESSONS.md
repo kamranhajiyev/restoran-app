@@ -211,8 +211,8 @@ Guard: `lib/ticket-font`, `tests/ticket-font.test.ts`, `lib/dates.ts`, `tests/da
 
 **When the till hears "something changed", does it fetch every kind of change
 (new, edited, closed), or only new things?**
-Natiq, Test Restoran, 2026-11-27: an open order deleted in admin printed LƏĞV at once but stayed on the exe's screen ~5 minutes, until the sweep.
-Guard: `tests/pull-new-orders.test.ts` ("closes what was closed elsewhere")
+Natiq, Test Restoran, 2026-11-27: an open order deleted in admin printed LƏĞV at once but stayed on the exe's screen ~5 minutes, until the sweep. (2026-12-01: a dish removed on the APK did the same on the exe.)
+Guard: `tests/pull-new-orders.test.ts` ("closes what was closed elsewhere", "brings in orders changed elsewhere")
 
 **After the exe/APK downloads its copy again, does every screen value read
 from that copy get read again, or only some?**
