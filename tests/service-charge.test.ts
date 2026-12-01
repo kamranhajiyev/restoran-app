@@ -202,3 +202,17 @@ describe('the Excel export', () => {
     expect(excel).toContain("'Xidmət haqqı (₼)': orderServiceCharge(o),");
   });
 });
+
+// The exe/APK kept the old Xidmət haqqı until a restart: it was read only when
+// the page opened and on the companies message, which comes before the local
+// copy is downloaded again (2026-12-01).
+describe('the till reads Xidmət haqqı again after a pull', () => {
+  it('an effect on dataVersion calls readSaleSettings and sets the charge', () => {
+    const src = readFileSync('app/seller/page.tsx', 'utf8');
+    const effects = src.split('useEffect(').slice(1);
+    const afterPull = effects.find(e => /\}, \[dataVersion[^\]]*\]\);/.test(e.slice(0, 600)) && e.includes('readSaleSettings('));
+    expect(afterPull).toBeDefined();
+    expect(afterPull!).toContain('setServiceCharge(s.serviceCharge)');
+    expect(afterPull!).toContain('setSaleTypes(s.types)');
+  });
+});

@@ -214,6 +214,11 @@ Guard: `lib/ticket-font`, `tests/ticket-font.test.ts`, `lib/dates.ts`, `tests/da
 Natiq, Test Restoran, 2026-11-27: an open order deleted in admin printed LƏĞV at once but stayed on the exe's screen ~5 minutes, until the sweep.
 Guard: `tests/pull-new-orders.test.ts` ("closes what was closed elsewhere")
 
+**After the exe/APK downloads its copy again, does every screen value read
+from that copy get read again, or only some?**
+Kamran, Test Restoran, 2026-12-01: Xidmət haqqı switched on in admin reached the APK only after a restart; Kassa and tables were re-read after a pull, the charge was not.
+Guard: `tests/service-charge.test.ts` ("reads Xidmət haqqı again after a pull")
+
 ## 3. Money
 
 **Can the screen calculate a total from data that has not loaded yet?**

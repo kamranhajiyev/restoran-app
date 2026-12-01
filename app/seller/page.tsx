@@ -1841,6 +1841,17 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
     return () => { editsSoon.cancel(); supabase.removeChannel(channel); };
   }, [refreshParts, overrideCompanyId]);
 
+  // The exe and APK read Xidmət haqqı and the order types from their own copy,
+  // and the companies message above arrives before that copy is downloaded
+  // again — so a charge switched on in admin reached the till only on a restart
+  // (2026-12-01). Read them again after every pull, like Kassa and tables.
+  useEffect(() => {
+    if (dataVersion === 0) return;
+    void readSaleSettings(overrideCompanyId ?? null).then(s => {
+      if (s) { setSaleTypes(s.types); setServiceCharge(s.serviceCharge); if (s.kind) setKind(s.kind); }
+    });
+  }, [dataVersion, overrideCompanyId]);
+
   // ── cart helpers ──────────────────────────────────────────────────────────
 
   // Two cart lines merge only when they are the same product, the same picks AND
