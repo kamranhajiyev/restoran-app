@@ -34,8 +34,10 @@ export function problemLine(p: HealthProblem): string {
   }
 }
 
-/** Problems the report no longer shows (still in nights saved before 20261116). */
-const HIDDEN = new Set(['open > 3h']);
+/** Problems the report no longer shows. 'open > 3h' is still in nights saved
+ *  before 20261116; the shift and kitchen-ticket ones the database still saves,
+ *  and Telegram still sends — Natiq does not need them in Hesabat (2026-12-01). */
+const HIDDEN = new Set(['open > 3h', 'shift open > 24h', 'tickets not printed']);
 
 /** A saved night's problems without the ones the report no longer shows. */
 export function shownProblems(problems: HealthProblem[]): HealthProblem[] {
