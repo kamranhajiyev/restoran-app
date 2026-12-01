@@ -28,11 +28,12 @@ describe('company kind', () => {
     expect(store).toMatch(/from\('companies'\)\.insert\(newCompanyRow\(name, slug, kind\)\)/);
   });
 
-  it('starts a new account with table-change slips, Kassa, Çatdırılma on and the QR menu view-only', () => {
+  // 2026-12-01: the user wants these three off on a new account (on since 2026-11-18).
+  it('starts a new account with table-change slips, Kassa, Çatdırılma off and the QR menu view-only', () => {
     for (const kind of ['restaurant', 'shop'] as const) {
       expect(newCompanyRow('A', 'a', kind)).toMatchObject({
         name: 'A', slug: 'a',
-        print_table_move: true, kassa_enabled: true, delivery_enabled: true, menu_only: true,
+        print_table_move: false, kassa_enabled: false, delivery_enabled: false, menu_only: true,
       });
     }
     expect(newCompanyRow('A', 'a', 'restaurant')).not.toHaveProperty('kind');

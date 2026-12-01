@@ -23,14 +23,15 @@ export function kindForInsert(kind: CompanyKind): { kind?: 'shop' } {
   return kind === 'shop' ? { kind: 'shop' } : {};
 }
 
-/** How every new account starts (2026-11-18): table-change slips, Kassa and
- *  Çatdırılma on, and the QR menu only to look at — guests cannot order before
- *  the restaurant has set up its menu and printing. Set on the insert, not as
- *  column defaults, so old accounts never change. */
+/** How every new account starts: table-change slips, Kassa and Çatdırılma off
+ *  (the user, 2026-12-01; on until then), and the QR menu only to look at —
+ *  guests cannot order before the restaurant has set up its menu and printing.
+ *  Set on the insert, not as column defaults, so old accounts never change.
+ *  The "Anbar" warehouse comes from the database (20261121_new_company_warehouse). */
 export const NEW_COMPANY_SETTINGS = {
-  print_table_move: true,
-  kassa_enabled: true,
-  delivery_enabled: true,
+  print_table_move: false,
+  kassa_enabled: false,
+  delivery_enabled: false,
   menu_only: true,
 } as const;
 
