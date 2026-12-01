@@ -19,6 +19,12 @@ contextBridge.exposeInMainWorld('posNative', {
     ipcRenderer.invoke('printer:send', ip, port, bytes, timeoutMs),
   // The network printers this machine can see, for filling in a sex's IP.
   scanPrinters: (): Promise<string[]> => ipcRenderer.invoke('printer:scan'),
+  // A kitchen printer found at a new IP (electron/printer-find.ts).
+  onPrinterMoved: (cb: (moved: { from: string; to: string }) => void) => {
+    const listener = (_e: unknown, moved: { from: string; to: string }) => cb(moved);
+    ipcRenderer.on('printer:moved', listener);
+    return () => { ipcRenderer.removeListener('printer:moved', listener); };
+  },
   // A box that would not take a click; see lib/exe-focus.ts.
   focusWindow: (): Promise<void> => ipcRenderer.invoke('window:focus'),
 

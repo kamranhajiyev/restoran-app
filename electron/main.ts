@@ -14,12 +14,12 @@ import { app, BrowserWindow, ipcMain, net, protocol, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { sendToPrinter } from '../lib/tcp-print';
 import { openDb } from './db';
 import { IMG_PATH, serveImage } from './images';
 import {
   ensurePrinterDriver, isDriverHelper, isReceiptPrinter, runDriverHelper,
 } from './printer-driver';
+import { openPrinterMacs, sendFinding } from './printer-find';
 import { scanPrinters } from './printer-scan';
 import { registerTillHandlers } from './till-ipc';
 import { startTillPeers } from './till-peers';
@@ -413,6 +413,7 @@ if (isDriverHelper()) {
       // Share order numbers with the other tills on the Wi-Fi; see till-peers.ts.
       startTillPeers(highestOrderNumber);
     }
+    openPrinterMacs(app.getPath('userData'));
     console.log(BUNDLED ? `[pos] serving the bundled till from ${BUNDLE}` : `[pos] loading ${APP_URL}`);
     if (BUNDLED) console.log(`[pos] syncing with ${API_URL}`);
 
@@ -428,7 +429,11 @@ if (isDriverHelper()) {
       // the answer; see printKitchenNow in lib/desktopPrint.ts.
       const wait = typeof timeoutMs === 'number' && timeoutMs >= 500 && timeoutMs <= 10_000
         ? timeoutMs : undefined;
-      await sendToPrinter(ip, port, bytes, wait);
+      // Finds the printer again when the router gave it a new IP, and tells the
+      // page so it saves the new one; see electron/printer-find.ts.
+      await sendFinding(ip, port, bytes, wait, (from, to) => {
+        for (const w of BrowserWindow.getAllWindows()) w.webContents.send('printer:moved', { from, to });
+      });
     });
 
     // The "Axtar" button beside the sexes' printer IPs. See electron/printer-scan.ts.

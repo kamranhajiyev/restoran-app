@@ -27,6 +27,7 @@ import { isUsbPrinter } from './station-printer';
 import { isWebUSBAvailable, ownsUsbTickets, printRawToUsb, usbPrinterReady } from './printer';
 import { claimPending } from './print-claim';
 import { installAndroidBridge } from './android-bridge';
+import { stationIdsAt } from './printer-mac';
 import type { MenuItem, OrderItem, Station } from '@/types';
 
 // The Android app's printers become posNative here, before anything below asks.
@@ -129,6 +130,8 @@ export interface PosNative {
   print(ip: string, port: number, bytes: Uint8Array, timeoutMs?: number): Promise<void>;
   /** Network printers answering on port 9100. Absent in installers before 0.3.7. */
   scanPrinters?(): Promise<string[]>;
+  /** A kitchen printer found at a new IP (electron/printer-find.ts). Absent in older installers. */
+  onPrinterMoved?(cb: (moved: { from: string; to: string }) => void): () => void;
   // A receipt printer on the Android device itself (android/…/LocalPrinters.java).
   // Android only, and absent in APKs built before it.
   usbPrinters?(): Promise<LocalPrinter[]>;
@@ -679,6 +682,10 @@ export function startKitchenPrinting(auth: PrintAuth, loginLost?: () => void): (
 
   void drainPrintQueue();
 
+  // The exe found a sex's printer at a new IP and printed there. Save it, so
+  // admin shows it and the other tills go straight to it.
+  const unmoved = window.posNative?.onPrinterMoved?.(m => void savePrinterMove(auth, m));
+
   // Realtime only reaches a signed-in till: print_jobs is behind RLS, and a
   // linked till's socket would sit there hearing nothing. It polls faster instead.
   const channel = auth.kind === 'session'
@@ -709,5 +716,23 @@ export function startKitchenPrinting(auth: PrintAuth, loginLost?: () => void): (
     clearInterval(timer);
     if (channel) void supabase.removeChannel(channel);
     unlisten?.();
+    unmoved?.();
   };
+}
+
+/** Every sex that printed at `from` now prints at `to`. */
+async function savePrinterMove(auth: PrintAuth, { from, to }: { from: string; to: string }): Promise<void> {
+  try {
+    if (auth.kind === 'session') {
+      await supabase.from('stations').update({ printer_ip: to })
+        .eq('company_id', auth.companyId).eq('printer_ip', from);
+    } else {
+      const rows = await fetchStationPrinters(auth.companyId);
+      for (const id of stationIdsAt(rows, from)) await saveStationPrinter(auth.companyId, auth.token, id, to);
+    }
+  } catch (e) {
+    // The exe keeps printing at the new address until it restarts anyway.
+    console.error('[print] saving the moved printer', e);
+  }
+  stationCache = null;
 }
