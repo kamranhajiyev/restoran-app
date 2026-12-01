@@ -111,7 +111,7 @@ import { STATUS_COLORS, STATUS_DOTS } from '@/components/seller/order-format';
 import { card as cardCls, Tag, Segmented, FilterSelect, DateRange, SearchBox, toolBtn } from '@/components/panel-ui';
 import { groupByDay, dayHeading } from '@/lib/group-by-day';
 import type { CompanyKind } from '@/lib/company-kind';
-import { paidHow, SHOP_ADMIN } from '@/lib/shop-mode';
+import { paidHow, quickAddPlaceholder, SHOP_ADMIN } from '@/lib/shop-mode';
 import { INGREDIENTS_MAX, takesIngredients } from '@/lib/ingredients';
 import { lowStock } from '@/lib/low-stock';
 import { afterReturns, filterReturnList, netOfReturns, returnReceipt, returnTotals, type SaleReturn } from '@/lib/returns';
@@ -4779,7 +4779,7 @@ function AdminPageContent() {
                       {!menuQuery && (
                       <div className="flex items-center gap-2 px-4 py-2.5 border-t border-stone-100 bg-stone-50/60">
                         <input
-                          type="text" placeholder={kindFilter === 'product' ? 'Yeni məhsul adı…' : kindFilter === 'set' ? 'Yeni set adı…' : 'Yeni yemək adı…'}
+                          type="text" placeholder={quickAddPlaceholder(kindFilter, kind)}
                           data-quickadd={cat}
                           value={quickAdd.cat === cat ? quickAdd.name : ''}
                           onChange={e => setQuickAdd({ cat, name: e.target.value, price: quickAdd.cat === cat ? quickAdd.price : '' })}

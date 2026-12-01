@@ -73,3 +73,19 @@ describe('a shop\'s admin', () => {
     expect(anbar).toMatch(/const typeFilter = shop \? 'product' : typeFilterPicked;/);
   });
 });
+
+// A shop's quick-add box said "Yeni yemək adı…" under Hamısı (2026-12-01).
+describe('quick-add hint', () => {
+  it('a shop never asks for a yemək', async () => {
+    const { quickAddPlaceholder } = await import('@/lib/shop-mode');
+    for (const f of ['all', 'product']) expect(quickAddPlaceholder(f, 'shop')).toBe('Yeni məhsul adı…');
+    expect(quickAddPlaceholder('all', 'restaurant')).toBe('Yeni yemək adı…');
+    expect(quickAddPlaceholder('set', 'restaurant')).toBe('Yeni set adı…');
+  });
+
+  it('admin uses the shared hint, not its own', () => {
+    const admin = readFileSync('app/admin/page.tsx', 'utf8');
+    expect(admin).toContain('quickAddPlaceholder(kindFilter, kind)');
+    expect(admin).not.toContain("'Yeni yemək adı…'");
+  });
+});

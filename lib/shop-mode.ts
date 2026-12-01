@@ -54,6 +54,14 @@ export const SHOP_ADMIN: Partial<Record<string, { label: string; title: string; 
   tables: { label: 'Onlayn', title: 'Onlayn', subtitle: 'Onlayn menyu və QR sifariş' },
 };
 
+/** The hint in admin's quick-add box under each category. A shop sells
+ *  products, so it never says yemək — not even under "Hamısı" (2026-12-01). */
+export function quickAddPlaceholder(kindFilter: string, kind: CompanyKind): string {
+  if (kindFilter === 'set') return 'Yeni set adı…';
+  if (kindFilter === 'product' || kind === 'shop') return 'Yeni məhsul adı…';
+  return 'Yeni yemək adı…';
+}
+
 /** How a sale was paid, for a shop's Satışlar list in place of the status:
  *  Nağd, Kart, Nağd + Kart — or Kuryerdə while the courier still has it. */
 export function paidHow(o: { status: string; cashAmount?: number; cardAmount?: number; courierDebt?: number }): string | null {
