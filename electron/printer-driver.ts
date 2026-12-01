@@ -11,42 +11,19 @@
 // admin, and a copy of this same exe swaps the driver (libwdi, the library inside
 // Zadig — built by scripts/build-winusb.mjs). Poster's Windows app does the same.
 //
-// Any receipt printer, not one model: whatever declares itself a USB printer
-// (class 07), minus the office brands below, plus the Xprinter ID the tills
-// started on. Never anything matched by vendor alone — the page's vendor filters
-// would also catch a scale on an STMicro chip, and a scale on WinUSB stops
-// weighing. That is the one way Zadig in the wrong hands breaks a PC. A printer
-// already on WinUSB is left alone; declining the prompt costs nothing — printing
-// stays as it was and the app asks again next start.
+// Only real receipt printers: which ones count is decided in
+// lib/usb-receipt-printer.ts, as a list of the chips they are built on — never as
+// "every printer but these brands" (Kitabçı, 2026-12-01: an Epson office printer
+// lost its Windows driver that way). A printer already on WinUSB is left alone;
+// declining the prompt costs nothing — printing stays as it was and the app asks
+// again next start.
 
 import { app, BrowserWindow, dialog } from 'electron';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-
-// Xprinter XP-Q806K and XP-S200M both report this pair. Known to work, so it
-// counts whatever class it declares.
-const XPRINTER = { vid: 0x1fc9, pid: 0x2016 };
-
-// Printer-class devices that are not receipt printers: office and label printers
-// that need their own driver to print at all. Poster's Windows app skips the same
-// vendors. Star is here too — its receipt printers speak their own protocol, not
-// the ESC/POS the till sends.
-const OFFICE_VENDORS = new Set([
-  0x03f0, // HP
-  0x0482, // Kyocera
-  0x04a9, // Canon
-  0x04c5, // Fujitsu
-  0x04e8, // Samsung
-  0x04f9, // Brother
-  0x0519, // Star Micronics
-  0x0550, // Fuji Xerox
-  0x05ca, // Ricoh
-  0x08a6, // Toshiba TEC
-  0x0924, // Xerox
-  0x0a5f, // Zebra
-]);
+import { declaresPrinterClass, isReceiptPrinterUsb } from '../lib/usb-receipt-printer';
 
 /** Started with this, the exe swaps the driver and exits instead of opening the till. */
 const HELPER_FLAG = '--install-printer-driver=';
@@ -99,35 +76,52 @@ function log(line: string): void {
 }
 
 const hex = (n: number) => n.toString(16).padStart(4, '0');
-const isXprinter = (vid: number, pid: number) => vid === XPRINTER.vid && pid === XPRINTER.pid;
 
 function isPrinterEntry(d: UsbDevice): boolean {
   // The parent of a composite device; its printer interface is listed separately.
   if (d.driver.toLowerCase() === 'usbccgp') return false;
-  if (OFFICE_VENDORS.has(d.vid)) return false;
-  // libwdi keeps only the first compatible ID, which on Windows 10/11 is
-  // usually USB\COMPAT_VID_xxxx&Class_07&… rather than USB\Class_07&….
-  return isXprinter(d.vid, d.pid) || /[\\&]Class_07(&|$)/i.test(d.compatible);
+  return isReceiptPrinterUsb({ vid: d.vid, pid: d.pid, printerClass: declaresPrinterClass(d.compatible) });
 }
 
 // Listing walks every device on the machine. The permission check below runs on
 // each navigator.usb.getDevices(), so the answer is kept for a few seconds.
-let cached: { at: number; printers: UsbDevice[] } | null = null;
+let cached: { at: number; receipt: UsbDevice[]; onWinusb: UsbDevice[] } | null = null;
 
-/** The receipt printers plugged in now, as libwdi sees them. Empty without the addon. */
-function printers(): UsbDevice[] {
-  if (cached && Date.now() - cached.at < 5_000) return cached.printers;
+const notComposite = (d: UsbDevice) => d.driver.toLowerCase() !== 'usbccgp';
+const isWinusb = (d: UsbDevice) => d.driver.toLowerCase() === 'winusb';
+
+function listing(): NonNullable<typeof cached> {
+  if (cached && Date.now() - cached.at < 5_000) return cached;
   const lib = loadWdi();
-  let found: UsbDevice[] = [];
+  let all: UsbDevice[] = [];
   if (lib) {
     try {
-      found = lib.listDevices().filter(isPrinterEntry);
+      all = lib.listDevices().filter(notComposite);
     } catch (err) {
       log(`list failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
-  cached = { at: Date.now(), printers: found };
-  return found;
+  cached = {
+    at: Date.now(),
+    receipt: all.filter(isPrinterEntry),
+    // Printers already on WinUSB: put there by Zadig or an older exe, so a till
+    // may be printing on one whose chip is not on the receipt list. Still opened,
+    // never touched.
+    onWinusb: all.filter(d => isWinusb(d) && declaresPrinterClass(d.compatible)),
+  };
+  return cached;
+}
+
+/** The receipt printers plugged in now, as libwdi sees them. Empty without the addon. */
+function printers(): UsbDevice[] {
+  return listing().receipt;
+}
+
+type Descriptor = { vendorId: number; productId: number; deviceClass?: number };
+
+function isKnownReceiptPrinter(d: Descriptor): boolean {
+  if (isReceiptPrinterUsb({ vid: d.vendorId, pid: d.productId, printerClass: d.deviceClass === 7 })) return true;
+  return printers().some(p => p.vid === d.vendorId && p.pid === d.productId);
 }
 
 /**
@@ -136,10 +130,14 @@ function printers(): UsbDevice[] {
  * Electron hands over only the device descriptor, and a printer usually declares
  * its class on the interface instead — hence libwdi's listing, where it exists.
  */
-export function isReceiptPrinter(d: { vendorId: number; productId: number; deviceClass?: number }): boolean {
-  if (OFFICE_VENDORS.has(d.vendorId)) return false;
-  if (isXprinter(d.vendorId, d.productId) || d.deviceClass === 7) return true;
-  return printers().some(p => p.vid === d.vendorId && p.pid === d.productId);
+export function isReceiptPrinter(d: Descriptor): boolean {
+  return isKnownReceiptPrinter(d)
+    || listing().onWinusb.some(p => p.vid === d.vendorId && p.pid === d.productId);
+}
+
+/** The device to hand the till: a known receipt printer first, then any other it may open. */
+export function pickReceiptPrinter<T extends Descriptor>(list: T[]): T | undefined {
+  return list.find(isKnownReceiptPrinter) ?? list.find(isReceiptPrinter);
 }
 
 export function isDriverHelper(): boolean {
@@ -207,7 +205,7 @@ export async function ensurePrinterDriver(win: BrowserWindow | null): Promise<vo
   cached = null;
   // Nothing plugged in, or all on WinUSB already. Checked again the next time
   // the till looks for its printer, so one plugged in later is still caught.
-  const targets = printers().filter(p => p.driver.toLowerCase() !== 'winusb');
+  const targets = printers().filter(p => !isWinusb(p));
   if (targets.length === 0) return;
 
   busy = true;

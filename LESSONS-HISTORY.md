@@ -594,3 +594,15 @@ seen (pullNewOrders), so an order it already held kept its old status until the
 five-minute sweep. The same request now also asks which of its open orders were
 closed (closedIds on /api/public-orders) and closes them here, except orders
 with writes not yet sent. No extra request.
+
+## Kitabçı, 2026-12-01: the exe broke an office printer
+
+A bookshop that also prints for students installed the exe. One of their two
+printers stopped printing from Windows. The exe offered to swap the driver of
+every USB printer to WinUSB, except a list of office brands (HP, Canon, Brother…).
+Epson, Pantum, Lexmark, Konica, OKI and Sharp were not on that list, so after
+"Bəli" Windows lost the printer. Now only printers on receipt-printer chips
+(Xprinter and POS-58/80 clones) and Epson's TM interface are swapped
+(lib/usb-receipt-printer.ts). Printers already on WinUSB can still be opened, so
+tills already printing keep working. To fix a broken one: Device Manager →
+uninstall the device with "delete the driver", replug, reinstall its driver.

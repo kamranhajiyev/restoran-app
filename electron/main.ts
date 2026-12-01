@@ -18,7 +18,7 @@ import { sendToPrinter } from '../lib/tcp-print';
 import { openDb } from './db';
 import { IMG_PATH, serveImage } from './images';
 import {
-  ensurePrinterDriver, isDriverHelper, isReceiptPrinter, runDriverHelper,
+  ensurePrinterDriver, isDriverHelper, isReceiptPrinter, pickReceiptPrinter, runDriverHelper,
 } from './printer-driver';
 import { scanPrinters } from './printer-scan';
 import { registerTillHandlers } from './till-ipc';
@@ -375,7 +375,7 @@ function grantReceiptPrinterAccess(win: BrowserWindow): void {
     // The till is looking for its printer — the moment a printer still on
     // Windows' own driver needs WinUSB. A no-op when every printer has it.
     void ensurePrinterDriver(win);
-    const printer = details.deviceList.find(isReceiptPrinter);
+    const printer = pickReceiptPrinter(details.deviceList);
     // No printer attached: answer with nothing so requestDevice() rejects and
     // the page shows its own "Yazici tapilmadi", rather than hanging on a
     // picker that will never be answered.
