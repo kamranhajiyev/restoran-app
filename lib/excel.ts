@@ -133,9 +133,9 @@ export function exportAnalizExcel(rows: AnalizRow[], from: string, to: string): 
   const sheet = rows.flatMap(r => (r.sizes?.length ? (unsized(r) > 0 ? [...r.sizes, inSetsRow(r)] : r.sizes) : [r])).map(r => ({
     'Məhsul': r.name,
     'Kateqoriya': r.category,
-    'Satış (ədəd)': r.qty,
+    'Ədəd': r.qty,
     'Cəmi (ədəd)': withSets(r),
-    'Gəlir (₼)': r2(r.rev),
+    'Satış (₼)': r2(r.rev),
     'Pay (%)': r2(r.share * 100),
     'Maya (₼)': r.noCost ? '' : r2(r.cost),
     'Mənfəət (₼)': r.noCost ? '' : r2(r.profit),
@@ -143,7 +143,7 @@ export function exportAnalizExcel(rows: AnalizRow[], from: string, to: string): 
     'Qeyd': [r.hidden && 'Gizli', r.noCost && 'Maya qeyd edilməyib', r.orphan && 'Menyuda yoxdur'].filter(Boolean).join(', '),
   }));
   const ws = XLSX.utils.json_to_sheet(sheet.length ? sheet : [{
-    'Məhsul': '', 'Kateqoriya': '', 'Satış (ədəd)': '', 'Cəmi (ədəd)': '', 'Gəlir (₼)': '', 'Pay (%)': '',
+    'Məhsul': '', 'Kateqoriya': '', 'Ədəd': '', 'Cəmi (ədəd)': '', 'Satış (₼)': '', 'Pay (%)': '',
     'Maya (₼)': '', 'Mənfəət (₼)': '', 'Marja (%)': '', 'Qeyd': '',
   }]);
   ws['!cols'] = [{ wch: 28 }, { wch: 18 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 26 }];

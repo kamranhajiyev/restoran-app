@@ -444,9 +444,9 @@ function AnalizPanel({ rows, from, to }: { rows: AnalizRow[]; from: string; to: 
               <tr className="text-left text-xs text-stone-500 border-b border-stone-100">
                 {th('name', 'Məhsul')}
                 {th('category', 'Kateqoriya')}
-                {th('qty', 'Satış', true)}
+                {th('qty', 'Ədəd', true)}
                 {th('total', 'Cəmi', true, 'Təklikdə və setlərin içində satılanların cəmi')}
-                {th('rev', 'Gəlir', true)}
+                {th('rev', 'Satış', true)}
                 {th('share', 'Pay', true)}
                 {th('cost', 'Maya', true)}
                 {th('profit', 'Mənfəət', true)}
@@ -3456,7 +3456,7 @@ function AdminPageContent() {
               <div className="bg-white rounded-lg border border-stone-200 card overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-3 px-6 pt-5 pb-3">
                   <h3 className="font-semibold text-stone-800 flex items-center gap-2">
-                    Gəlir
+                    Satış
                     {dataLoading && <span className="w-3.5 h-3.5 border-2 border-stone-200 border-t-[#92400e] rounded-full animate-spin" />}
                   </h3>
                 </div>
@@ -3466,7 +3466,7 @@ function AdminPageContent() {
                 {/* KPI strip */}
                 <div className="flex flex-wrap border-t border-stone-100">
                   {[
-                    { label: 'Gəlir',       value: `${chartRevenue.toFixed(2)} ₼`,  icon: Wallet,    color: 'text-stone-800' },
+                    { label: 'Satış',       value: `${chartRevenue.toFixed(2)} ₼`,  icon: Wallet,    color: 'text-stone-800' },
                     { label: 'Maya dəyəri', value: `${chartCost.toFixed(2)} ₼`,     icon: Package,   color: 'text-stone-800' },
                     { label: 'Mənfəət',     value: `${chartProfit.toFixed(2)} ₼`,   icon: TrendingUp,color: chartProfit >= 0 ? 'text-green-600' : 'text-red-500' },
                     { label: 'Mənfəət %',   value: `${chartMarginPct.toFixed(1)}%`, icon: Percent,   color: chartMarginPct >= 0 ? 'text-green-600' : 'text-red-500' },
@@ -3662,7 +3662,7 @@ function AdminPageContent() {
                       <h3 className="font-semibold text-stone-800 text-sm">Top məhsullar</h3>
                     </div>
                     <div className="flex gap-0.5 bg-stone-100 rounded-lg p-0.5">
-                      {([['rev','Gəlir'],['profit','Mənfəət'],['qty','Ədəd'],['margin','Marja']] as const).map(([v, l]) => (
+                      {([['rev','Satış'],['profit','Mənfəət'],['qty','Ədəd'],['margin','Marja']] as const).map(([v, l]) => (
                         <button key={v} onClick={() => setTopSort(v)}
                           className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${topSort === v ? 'bg-white shadow-sm text-stone-800' : 'text-stone-500 hover:text-stone-600'}`}>
                           {l}
