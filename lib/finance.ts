@@ -2,8 +2,8 @@
 //
 // An account's balance is what it started with, plus what the owner entered by
 // hand, plus what shifts brought. Kassa keeps its own books; a shift reaches
-// Maliyyə in three ways only: its cash and its card money when it closes, and
-// inkassasiya the moment it is written. Shift money is not copied into a
+// Maliyyə in four ways only: its cash, its Məxaric total and its card money
+// when it closes, and inkassasiya the moment it is written. Shift money is not copied into a
 // table: it is read from the shift each time, so correcting a shift in Kassa
 // corrects the account too. Every number on the Maliyyə screen comes from here.
 
@@ -48,9 +48,22 @@ export interface FinanceTransaction {
   note?: string;
   happenedAt: string;
   createdBy?: string;
+  /** Every correction made to the line, written by the database. */
+  edits?: TransactionEdit[];
   /** Deleted: it counts nowhere, and stays in Silinənlər with who and when. */
   deletedAt?: string;
   deletedBy?: string;
+}
+
+export type TransactionField = 'amount' | 'account_id' | 'to_account_id' | 'category' | 'note' | 'happened_at';
+
+/** One correction to a typed line: the database writes it, with the signed-in name. */
+export interface TransactionEdit {
+  at: string;
+  by: string;
+  field: TransactionField;
+  from: string | number | null;
+  to: string | number | null;
 }
 
 /** From `fromAt` on, shift cash (or card) money, or what the till takes out as inkassasiya, goes to this account; none when the owner turned it off. */
@@ -71,8 +84,9 @@ export interface FinanceEntry {
   title: string;
   category: string;
   by?: string;
-  /** Set on a line a shift brought: it cannot be deleted here, only corrected in Kassa. */
+  /** Set on a line a shift brought: it cannot be deleted or changed here, only corrected in Kassa. */
   shiftId?: string;
+  edits?: TransactionEdit[];
   deletedAt?: string;
   deletedBy?: string;
   /** Read from a closed month: it can no longer be deleted or answered. */
@@ -99,6 +113,7 @@ export const INKASSASIYA = 'İnkassasiya';
 export const CAT_CASH_IN = 'Növbə · nağd';
 export const CAT_CARD_IN = 'Növbə · kart';
 export const CAT_INK_IN = 'Növbə · inkassasiya';
+export const CAT_CASH_OUT = 'Növbə · məxaric';
 export const EXPENSE_CATEGORIES = ['İcarə', 'Maaş', 'Kommunal', 'Təchizat', 'Təmir', 'Vergi', 'Digər xərc'];
 export const INCOME_CATEGORIES = ['Digər gəlir', 'İnvestisiya'];
 
@@ -132,13 +147,35 @@ export function isInkassasiya(m: Pick<ShiftMovement, 'amount' | 'reason'>): bool
 }
 
 /**
+ * A Məxaric the shift spent on the business (ice, bread, a repair). Not
+ * inkassasiya, which is the owner's own money moved to another account, and
+ * not a Qaytarma, which is sale money given back to a customer.
+ */
+export function isShiftExpense(m: Pick<ShiftMovement, 'amount' | 'reason'>): boolean {
+  return m.amount < 0 && !isInkassasiya(m) && !plain(m.reason ?? '').startsWith('qaytarma');
+}
+
+/** The shift's Məxaric, added up to the qəpik, and what it was for. */
+export function shiftExpense(shift: Pick<CashShift, 'movements'>): { amount: number; title: string } {
+  const spent = shift.movements.filter(isShiftExpense);
+  const amount = round2(-spent.reduce((t, m) => t + m.amount, 0));
+  const reasons = [...new Set(spent.map(m => m.reason.trim()).filter(Boolean))].join(', ');
+  const title = reasons ? `Növbə məxarici: ${reasons}` : 'Növbə məxarici';
+  return { amount, title: title.length > 120 ? `${title.slice(0, 119)}…` : title };
+}
+
+/**
  * What one shift brings to the owner's accounts. Kassa keeps its own books
- * (cash in and out, riders, shortfalls) and none of that is listed here.
- * Maliyyə takes three things only:
+ * (cash in, riders, shortfalls, returns) and none of that is listed here.
+ * Maliyyə takes four things only:
  *
- * - when the shift closes, the cash it left: counted minus what it opened
- *   with. The opening cash is not new money: it reached the account when the
- *   shift before closed, and a shift may open with any amount.
+ * - when the shift closes, the cash it took: counted minus what it opened
+ *   with, plus its Məxaric. The opening cash is not new money: it reached the
+ *   account when the shift before closed, and a shift may open with any amount.
+ * - when the shift closes, its Məxaric as one expense line (Xan İzqara 2,
+ *   2026-12-06: 260 ₼ spent from the drawer was in no expense total). The cash
+ *   line has it added back, so the two together leave the account where the
+ *   drawer is: the money comes off once.
  * - when the shift closes, the card money: the terminal's own total when the
  *   cashier entered it, otherwise what the app recorded.
  * - inkassasiya, the moment it is written, in an open shift too: that cash has
@@ -164,7 +201,11 @@ export function shiftEntries(shift: CashShift, sources: FinanceSource[]): Financ
   const at = shift.closedAt;
   const cash = sourceAccount(sources, 'cash', at);
   const left = shift.countedCash ?? shift.expectedCash;
-  if (cash && left !== undefined) line('cash', at, cash, left - shift.openingCash, 'Növbə bağlandı · nağd pul', CAT_CASH_IN);
+  if (cash && left !== undefined) {
+    const spent = shiftExpense(shift);
+    line('cash', at, cash, left - shift.openingCash + spent.amount, 'Növbə bağlandı · nağd pul', CAT_CASH_IN);
+    line('out', at, cash, -spent.amount, spent.title, CAT_CASH_OUT);
+  }
 
   const card = sourceAccount(sources, 'card', at);
   const terminal = shift.countedCard ?? shift.cardSales;
@@ -175,7 +216,37 @@ export function shiftEntries(shift: CashShift, sources: FinanceSource[]): Financ
 export function transactionEntry(t: FinanceTransaction): FinanceEntry {
   const category = t.category || (t.kind === 'transfer' ? 'Köçürmə' : t.kind === 'income' ? 'Digər gəlir' : 'Digər xərc');
   return { id: t.id, at: t.happenedAt, kind: t.kind, accountId: t.accountId, toAccountId: t.toAccountId, amount: t.amount,
-    title: t.note || category, category, by: t.createdBy, deletedAt: t.deletedAt, deletedBy: t.deletedBy };
+    title: t.note || category, category, by: t.createdBy, edits: t.edits, deletedAt: t.deletedAt, deletedBy: t.deletedBy };
+}
+
+/** Whether the owner may still change or delete this line: typed by hand, not deleted, and in a month still open. */
+export function canChange(e: FinanceEntry, closing?: FinanceClosing): boolean {
+  return !e.shiftId && !e.closed && !e.deletedAt && !inClosedMonth(e.at, closing);
+}
+
+/** The fields a correction changes, compared as the database compares them; none means nothing to save. */
+export function changedFields(before: FinanceTransaction, after: FinanceTransaction): TransactionField[] {
+  const pairs: [TransactionField, unknown, unknown][] = [
+    ['amount', round2(before.amount), round2(after.amount)],
+    ['account_id', before.accountId, after.accountId],
+    ['to_account_id', before.toAccountId ?? null, after.toAccountId ?? null],
+    ['category', before.category || null, after.category || null],
+    ['note', before.note || null, after.note || null],
+    ['happened_at', ms(before.happenedAt), ms(after.happenedAt)],
+  ];
+  return pairs.filter(([, a, b]) => a !== b).map(([f]) => f);
+}
+
+/** One correction in words: "Məbləğ: 20.00 ₼ → 26.00 ₼". */
+export function transactionEditText(e: TransactionEdit, show: { account: (id: string) => string; time: (at: string) => string }): string {
+  const v = (x: string | number | null) =>
+    x === null || x === '' ? '—'
+    : e.field === 'amount' ? `${Number(x).toFixed(2)} ₼`
+    : e.field === 'account_id' || e.field === 'to_account_id' ? show.account(String(x))
+    : e.field === 'happened_at' ? show.time(String(x))
+    : String(x);
+  const label = { amount: 'Məbləğ', account_id: 'Hesab', to_account_id: 'Hara', category: 'Kateqoriya', note: 'Qeyd', happened_at: 'Tarix' }[e.field];
+  return `${label}: ${v(e.from)} → ${v(e.to)}`;
 }
 
 // Moments are compared as moments: the database and the browser write the same
@@ -241,6 +312,15 @@ export function financeReport(entries: FinanceEntry[]): FinanceReport {
   const total = (m: Map<string, number>) => [...m.values()].reduce((t, q) => t + q, 0);
   return { income: rows(sums.income), expense: rows(sums.expense),
     totalIncome: total(sums.income) / 100, totalExpense: total(sums.expense) / 100 };
+}
+
+/**
+ * Statistika's Xərc for a range: Maliyyə's own expense total for the same
+ * days, from the closed months' saved lines and the open ones. One sum, so the
+ * two screens cannot disagree.
+ */
+export function expenseBetween(open: FinanceEntry[], closed: FinanceEntry[], from: string, to: string): number {
+  return financeReport(entriesBetween([...closed, ...open], from, to)).totalExpense;
 }
 
 /** A month ('YYYY-MM') as the company's business days: from its first day's start to the next month's. */

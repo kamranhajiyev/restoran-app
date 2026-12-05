@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import {
   LayoutDashboard,
   PanelLeftClose, PanelLeftOpen, LogOut, Menu, X,
-  TrendingUp, Receipt, Star, ChevronDown, Percent,
+  TrendingUp, TrendingDown, Receipt, Star, ChevronDown, Percent,
   Coffee, BarChart2, Package, Bike, Wallet, ImageIcon, Trash2, RotateCcw,
   Users, EyeOff, Eye, Plus, Pencil, QrCode, UserCircle, Lock, MapPin, Phone, User, Search, Download, Upload, Clock,
   GripVertical, Globe, KeyRound, Tablet, Copy, RefreshCw, Link, Printer, Check, ArrowUp, ArrowDown, ChefHat,
@@ -32,7 +32,7 @@ import {
   fetchTables, createTable, updateTable, updateTableLayout, deleteTable, moveTableToHall, fetchCompanySlug,
   fetchHalls, createHall, renameHall, deleteHall, saveHallOrder, adoptOrphanTables, fetchTablesOrNull, fetchHallsOrNull,
   fetchTablesEnabled, setTablesEnabled,
-  fetchDeliveryEnabled, setDeliveryEnabled, fetchCompanyKind, menuHasBarcode, menuHasIngredients, fetchStockLimits, fetchBalances, fetchReturnsOrNull, fetchSaleLabelsOrNull,
+  fetchDeliveryEnabled, setDeliveryEnabled, fetchCompanyKind, menuHasBarcode, menuHasIngredients, fetchStockLimits, fetchBalances, fetchReturnsOrNull, fetchFinanceExpense, fetchSaleLabelsOrNull,
   fetchQrEnabled, setQrEnabled, fetchMenuOnly, setMenuOnly,
   fetchKassaEnabled, setKassaEnabled,
   fetchCompanyProfile, updateMyCompanyProfile, fetchMyUsername, updateOwnerAccount, verifyPassword,
@@ -628,6 +628,9 @@ function AdminPageContent() {
   // Null: could not be read for the days picked, which is not "none".
   const [statsReturns, setStatsReturns] = useState<SaleReturn[] | null>([]);
   const statsReturnsFor = useRef('');
+  // Xərc in Statistika's range: Maliyyə's own expense total for the same days
+  // (lib/finance expenseBetween), shift Məxaric included. Null: not read.
+  const [statsExpense, setStatsExpense] = useState<{ key: string; sum: number | null } | null>(null);
   useEffect(() => {
     if (!isShop) { setLowCount(0); return; }
     Promise.all([fetchStockLimits(), fetchBalances()]).then(([ls, bal]) => setLowCount(lowStock(ls, bal).length));
@@ -1119,6 +1122,25 @@ function AdminPageContent() {
     });
     return () => { cancelled = true; };
   }, [sessionReady, isShop, customFrom, customTo, bizSettings, tab, statsRefreshKey]);
+
+  useEffect(() => {
+    if (!sessionReady || tab !== 'stats') return;
+    const valid = !!(customFrom && customTo && customFrom <= customTo);
+    const [f, t] = valid ? [customFrom, customTo] : presetRange('bugün', businessToday(bizSettings));
+    // Maliyyə counts [from, to): to is the start of the day after the last one.
+    const from = businessDayStartUtc(f, bizSettings).toISOString();
+    const to = businessDayStartUtc(addDays(t, 1), bizSettings).toISOString();
+    const key = `${from}|${to}`;
+    let cancelled = false;
+    // Another range's sum is not shown while this one loads.
+    setStatsExpense(prev => prev?.key === key ? prev : null);
+    fetchFinanceExpense(from, to).then(sum => {
+      if (cancelled) return;
+      // A failed read keeps these same days' sum, never another range's.
+      setStatsExpense(prev => sum === null && prev?.key === key ? prev : { key, sum });
+    });
+    return () => { cancelled = true; };
+  }, [sessionReady, tab, customFrom, customTo, bizSettings, statsRefreshKey]);
 
   // Fetched ranges are cached in memory: fully-past ranges forever, ranges touching today for 60s.
   useEffect(() => {
@@ -3472,6 +3494,7 @@ function AdminPageContent() {
                     { label: 'Mənfəət %',   value: `${chartMarginPct.toFixed(1)}%`, icon: Percent,   color: chartMarginPct >= 0 ? 'text-green-600' : 'text-red-500' },
                     { label: 'Orta çek',    value: `${chartAvg.toFixed(2)} ₼`,      icon: Receipt,   color: 'text-stone-800' },
                     ...(isShop ? [{ label: 'Qaytarma', value: statsReturns === null ? '— (internet)' : `${chartReturned > 0 ? '−' : ''}${chartReturned.toFixed(2)} ₼`, icon: RefreshCw, color: 'text-red-600' }] : []),
+                    { label: 'Xərc', value: !statsExpense ? '…' : statsExpense.sum === null ? '— (internet)' : `${statsExpense.sum.toFixed(2)} ₼`, icon: TrendingDown, color: 'text-red-600' },
                     { label: 'Sifarişlər',  value: String(chartPaid.length),         icon: Coffee,    color: 'text-stone-800' },
                   ].map((kpi, i, arr) => {
                     const Icon = kpi.icon;

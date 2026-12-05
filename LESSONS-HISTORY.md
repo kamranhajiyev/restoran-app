@@ -620,3 +620,16 @@ Epson, Pantum, Lexmark, Konica, OKI and Sharp were not on that list, so after
 (lib/usb-receipt-printer.ts). Printers already on WinUSB can still be opened, so
 tills already printing keep working. To fix a broken one: Device Manager →
 uninstall the device with "delete the driver", replug, reinstall its driver.
+
+
+## Xan İzqara 2, 2026-12-06: shift Məxaric missing from Maliyyə's expenses
+
+A shift spent 260 ₼ from the drawer (Məxaric) and the owner typed 26 ₼ of
+expenses in Maliyyə. Maliyyə's Xərc said 26 ₼. The shift's cash line was
+counted minus opening, which already had the 260 taken off, so the money
+was right but no expense total showed it. Now, when a shift closes, its Məxaric
+(not inkassasiya, not Qaytarma) is one expense line "Növbə · məxaric", and the
+cash line adds it back, so the account still drops once (lib/finance.ts
+shiftEntries). Typed Maliyyə lines can now be corrected as well as deleted
+(20261122_finance_edit.sql writes each change on the line), and Statistika
+shows Xərc from the same sum (expenseBetween).

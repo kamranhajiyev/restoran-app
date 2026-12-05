@@ -243,6 +243,10 @@ Guard: `tests/order-format.test.ts`, `tests/pay-split.test.ts`, `tests/statistic
 Cash, card, courier cash, courier card, courier debt, deletes, refunds. Courier money once never reached the day's cash.
 Guard: `tests/history-totals.test.ts`, `tests/kassa-courier.test.ts`
 
+**Is this money already hidden inside another number? Then show it, and take it off only once.**
+Xan İzqara 2, 2026-12-06: 260 ₼ of shift Məxaric was in no expense total, only netted inside the shift's cash line.
+Guard: `tests/finance.test.ts` ("the shift's Məxaric in Maliyyə")
+
 **Does this machine hold all of it, or only its own part?**
 Code review, 2026-10-08: with two tills, a shift's Terminal figure counted on the machine was short.
 Guard: `tests/shift-sales-source.test.ts`

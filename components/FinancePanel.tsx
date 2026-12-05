@@ -3,10 +3,10 @@
 // Maliyyə — the owner's money accounts.
 //
 // Accounts with their balances, the lines that moved them, and a month's income
-// and expense. A closed shift brings its cash and card money by itself, and
-// inkassasiya arrives as it is written in Kassa; the owner types the rest
-// (expense, income, transfer). Nothing is counted here: every number comes
-// from lib/finance.
+// and expense. A closed shift brings its cash, its Məxaric and its card money
+// by itself, and inkassasiya arrives as it is written in Kassa; the owner types
+// the rest (expense, income, transfer) and may correct or delete what was
+// typed. Nothing is counted here: every number comes from lib/finance.
 
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -15,13 +15,13 @@ import {
 } from 'lucide-react';
 import {
   fetchFinance, fetchFinanceClosing, saveFinanceClosings, ensureFinanceDefaults, createFinanceAccount, updateFinanceAccount, deleteFinanceAccount,
-  setFinanceSource, addFinanceTransaction, deleteFinanceTransaction, type FinanceData,
+  setFinanceSource, addFinanceTransaction, updateFinanceTransaction, deleteFinanceTransaction, type FinanceData,
 } from '@/lib/store';
 import {
   ACCOUNT_KIND_LABEL, EXPENSE_CATEGORIES, INCOME_CATEGORIES,
-  accountBalances, accountEditText, accountOffBlock, addMonths, cashStartHint, dayLabel, deletedAccounts, deletedEntries, dueClosings, entriesBetween, entriesByDay, entriesOfAccount, financeEntries, financeReport,
-  inClosedMonth, isClosedMonth, liveAccounts, missingDefaults, monthLabel, monthRange, parseAmount, sourceAccount, totalBalance,
-  type AccountKind, type EntryKind, type FinanceAccount, type FinanceClosing, type FinanceEntry, type SourceKind,
+  accountBalances, accountEditText, accountOffBlock, addMonths, canChange, cashStartHint, changedFields, dayLabel, deletedAccounts, deletedEntries, dueClosings, entriesBetween, entriesByDay, entriesOfAccount, financeEntries, financeReport,
+  inClosedMonth, isClosedMonth, liveAccounts, missingDefaults, monthLabel, monthRange, parseAmount, sourceAccount, totalBalance, transactionEditText,
+  type AccountKind, type EntryKind, type FinanceAccount, type FinanceClosing, type FinanceEntry, type FinanceTransaction, type SourceKind,
 } from '@/lib/finance';
 import { getSession } from '@/lib/auth';
 import { DialogState } from '@/components/AppDialog';
@@ -59,6 +59,8 @@ export default function FinancePanel({ setDialog, bizSettings }: {
   const [month, setMonth] = useState(() => businessToday(bizSettings).slice(0, 7));
   const [accountForm, setAccountForm] = useState<FinanceAccount | 'new' | null>(null);
   const [txForm, setTxForm] = useState<FormKind | null>(null);
+  // A typed line being corrected.
+  const [editing, setEditing] = useState<FinanceTransaction | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Tap an account to see only its lines.
   const [filter, setFilter] = useState<string | undefined>();
@@ -287,9 +289,18 @@ export default function FinancePanel({ setDialog, bizSettings }: {
                         </div>
                         <div className="text-right shrink-0">
                           <p className={`text-sm font-semibold tabular-nums ${look.text}`}>{look.sign}{money(e.amount)}</p>
-                          {e.closed ? null : e.shiftId
+                          {e.shiftId && !e.closed
                             ? <span className="text-[11px] font-medium text-primary-700">Növbədən</span>
-                            : <button className="text-stone-300 hover:text-red-500" onClick={() => askDelete(e)} aria-label="Sil"><Trash2 className="w-3.5 h-3.5" /></button>}
+                            : canChange(e, closing) && (
+                              <span className="inline-flex items-center gap-2.5">
+                                {(e.edits?.length ?? 0) > 0 && <span className="text-[11px] text-stone-400">düzəldilib</span>}
+                                <button className="text-stone-300 hover:text-stone-700" aria-label="Düzəlt"
+                                  onClick={() => { const t = data.transactions.find(x => x.id === e.id); if (t) setEditing(t); }}>
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                                <button className="text-stone-300 hover:text-red-500" onClick={() => askDelete(e)} aria-label="Sil"><Trash2 className="w-3.5 h-3.5" /></button>
+                              </span>
+                            )}
                         </div>
                       </div>
                     );
@@ -325,7 +336,10 @@ export default function FinancePanel({ setDialog, bizSettings }: {
                   ))}
                 </div>
               ))}
-              <p className="text-xs text-stone-400">Köçürmə nə gəlirdir, nə xərc: pul yalnız hesabdan hesaba keçir. Kassadakı mədaxil və məxaric burada göstərilmir, onlar Kassada qalır.</p>
+              <p className="text-xs text-stone-400">
+                Köçürmə nə gəlirdir, nə xərc: pul yalnız hesabdan hesaba keçir. Kassadakı məxaric növbə bağlananda «Növbə · məxaric» xərci kimi düşür;
+                «Növbə · nağd» onu da içində sayır, ona görə hesabın qalığı iki dəfə azalmır. İnkassasiya və qaytarma xərc deyil.
+              </p>
             </div>
           </div>
         </>
@@ -414,6 +428,17 @@ export default function FinancePanel({ setDialog, bizSettings }: {
           usedCategories={data.transactions.filter(t => t.kind === txForm && t.category).map(t => t.category!)}
           onClose={() => setTxForm(null)}
           onDone={async () => { setTxForm(null); await reload(); flash('Yazıldı'); }}
+        />
+      )}
+      {editing && (
+        <TransactionForm
+          kind={editing.kind} editing={editing} balance={balance} me={me} closing={closing} tz={bizSettings.timezone}
+          // A switched-off account stays pickable for the line that already uses it.
+          accounts={accounts.filter(a => a.active || a.id === editing.accountId || a.id === editing.toAccountId)}
+          usedCategories={data.transactions.filter(t => t.kind === editing.kind && t.category).map(t => t.category!)}
+          nameOf={nameOf}
+          onClose={() => setEditing(null)}
+          onDone={async () => { setEditing(null); await reload(); flash('Düzəldildi'); }}
         />
       )}
 
@@ -518,32 +543,35 @@ function AccountForm({ account, offBlock, me, tz, startHint, onClose, onDone }: 
 }
 
 // datetime-local wants the browser's own wall time, without a zone.
-function localInputNow(): string {
-  const d = new Date();
+function localInput(d: Date): string {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
-function TransactionForm({ kind, accounts, balance, usedCategories, me, closing, onClose, onDone }: {
+function TransactionForm({ kind, editing, accounts, balance, usedCategories, me, closing, tz, nameOf, onClose, onDone }: {
   kind: FormKind; accounts: FinanceAccount[]; balance: Record<string, number>; closing?: FinanceClosing;
   usedCategories: string[]; me: string; onClose: () => void; onDone: () => void;
+  /** A typed line to correct: the form starts from it and saves over it. */
+  editing?: FinanceTransaction; tz?: string; nameOf?: (id?: string) => string;
 }) {
   const two = kind === 'transfer';
-  const firstFrom = accounts[0]?.id ?? '';
+  const firstFrom = editing?.accountId ?? accounts[0]?.id ?? '';
   // One id for the life of the form: pressing save again after a lost reply
   // writes the same row, not a second one.
-  const [id] = useState(() => crypto.randomUUID());
+  const [id] = useState(() => editing?.id ?? crypto.randomUUID());
   const [from, setFrom] = useState(firstFrom);
-  const [to, setTo] = useState(accounts.find(a => a.id !== firstFrom)?.id ?? '');
-  const [amount, setAmount] = useState('');
-  const [category, setCategory] = useState('');
-  const [note, setNote] = useState('');
-  const [at, setAt] = useState(localInputNow);
+  const [to, setTo] = useState(editing?.toAccountId ?? accounts.find(a => a.id !== firstFrom)?.id ?? '');
+  const [amount, setAmount] = useState(editing ? editing.amount.toFixed(2) : '');
+  const [category, setCategory] = useState(editing?.category ?? '');
+  const [note, setNote] = useState(editing?.note ?? '');
+  const [at, setAt] = useState(() => localInput(editing ? new Date(editing.happenedAt) : new Date()));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const categories = [...new Set([...(kind === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES), ...usedCategories])];
   const n = parseAmount(amount);
-  const short = two && n !== null && n > (balance[from] ?? 0);
+  // What the account holds without this line, when it is being corrected.
+  const room = (balance[from] ?? 0) + (editing && editing.accountId === from ? editing.amount : 0);
+  const short = two && n !== null && n > room;
 
   async function save() {
     if (n === null) return setError('Məbləği yazın.');
@@ -552,12 +580,16 @@ function TransactionForm({ kind, accounts, balance, usedCategories, me, closing,
     const when = new Date(at);
     if (Number.isNaN(when.getTime())) return setError('Tarixi düzgün yazın.');
     if (inClosedMonth(when.toISOString(), closing)) return setError('Bu tarix bağlanmış aya düşür. Bağlanmış aya yazı əlavə etmək olmur.');
-    setBusy(true); setError(null);
-    const err = await addFinanceTransaction({
+    const t: FinanceTransaction = {
       id, kind: two ? 'transfer' : kind, accountId: from, toAccountId: two ? to : undefined, amount: n,
       category: two ? undefined : category.trim() || undefined,
       note: note.trim() || undefined, happenedAt: when.toISOString(), createdBy: me,
-    });
+    };
+    // The minute shown is the minute saved: an untouched date keeps its seconds.
+    if (editing && at === localInput(new Date(editing.happenedAt))) t.happenedAt = editing.happenedAt;
+    if (editing && changedFields(editing, t).length === 0) return onClose();
+    setBusy(true); setError(null);
+    const err = editing ? await updateFinanceTransaction(t) : await addFinanceTransaction(t);
     setBusy(false);
     if (err) setError(err); else onDone();
   }
@@ -565,7 +597,7 @@ function TransactionForm({ kind, accounts, balance, usedCategories, me, closing,
   const options = (skip?: string) => accounts.filter(a => a.id !== skip).map(a => <option key={a.id} value={a.id}>{a.name}</option>);
 
   return (
-    <Modal title={FORM_TITLE[kind]} onClose={onClose}>
+    <Modal title={editing ? `${FORM_TITLE[kind]} · düzəliş` : FORM_TITLE[kind]} onClose={onClose}>
       <div className="space-y-3">
         <Field label={two ? 'Haradan' : 'Hesab'}>
           <select className={inputCls} value={from} onChange={e => setFrom(e.target.value)}>{options()}</select>
@@ -579,7 +611,7 @@ function TransactionForm({ kind, accounts, balance, usedCategories, me, closing,
           </Field>
         )}
         <Field label="Məbləğ, ₼"><input className={inputCls} inputMode="decimal" autoFocus value={amount} onChange={e => setAmount(e.target.value)} placeholder="0.00" /></Field>
-        {short && <p className="text-xs text-amber-700">Bu hesabda {money(balance[from] ?? 0)} var. Yazılsa, qalıq mənfi olacaq.</p>}
+        {short && <p className="text-xs text-amber-700">Bu hesabda {money(room)} var. Yazılsa, qalıq mənfi olacaq.</p>}
         {!two && (
           <Field label="Kateqoriya">
             <input className={inputCls} list="finance-categories" maxLength={60} value={category} onChange={e => setCategory(e.target.value)} placeholder="seçin və ya yazın" />
@@ -588,9 +620,23 @@ function TransactionForm({ kind, accounts, balance, usedCategories, me, closing,
         )}
         <Field label="Tarix"><input type="datetime-local" className={inputCls} value={at} onChange={e => setAt(e.target.value)} /></Field>
         <Field label="Qeyd"><input className={inputCls} maxLength={300} value={note} onChange={e => setNote(e.target.value)} placeholder="istəyə görə" /></Field>
+        {editing && tz && nameOf && (editing.edits?.length ?? 0) > 0 && (
+          <div className="rounded-lg bg-stone-50 px-3 py-2.5 space-y-1.5 max-h-40 overflow-y-auto">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-stone-400">Dəyişikliklər</p>
+            {[...editing.edits!].reverse().map((e, i) => (
+              <p key={i} className="text-xs text-stone-600 break-words">
+                <span className="font-medium text-stone-800">
+                  {transactionEditText(e, { account: nameOf, time: x => `${dayLabel(tzDateStr(new Date(x), tz))} ${tzTime(x, tz)}` })}
+                </span>
+                {' · '}{e.by} · {dayLabel(tzDateStr(new Date(e.at), tz))} {tzTime(e.at, tz)}
+              </p>
+            ))}
+          </div>
+        )}
+        {editing && <p className="text-xs text-stone-500">Dəyişiklik yazının altında kimin, nə vaxt etdiyi ilə qalır.</p>}
         {error && <p className="text-sm text-red-600 font-medium">{error}</p>}
         <div className="flex gap-2 pt-1">
-          <button className={btnPrimary} disabled={busy} onClick={save}>Yaz</button>
+          <button className={btnPrimary} disabled={busy} onClick={save}>{editing ? 'Yadda saxla' : 'Yaz'}</button>
           <button className={btnGhost} onClick={onClose}>Bağla</button>
         </div>
       </div>

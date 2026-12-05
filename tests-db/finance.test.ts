@@ -61,8 +61,9 @@ beforeAll(async () => {
 
 afterAll(cleanUp);
 
+const income = line('income', 50);
+
 describe('Maliyyə', () => {
-  const income = line('income', 50);
 
   it('adds up: 100 to start, +50, −20, 30 moved to the bank', async () => {
     expect(await store.addFinanceTransaction(income)).toBeNull();
@@ -79,8 +80,10 @@ describe('Maliyyə', () => {
     expect(count).toBe(1);
   });
 
-  it('never rewrites or erases a line: it is marked deleted, by the owner\'s own name', async () => {
-    await ownerB.from('finance_transactions').update({ amount: 5000 }).eq('id', income.id);
+  it('never erases a line or rewrites its kind or history: it is marked deleted, by the owner\'s own name', async () => {
+    for (const patch of [{ kind: 'expense' }, { edits: [] }, { created_by: 'başqası' }]) {
+      expect((await ownerB.from('finance_transactions').update(patch).eq('id', income.id)).error, JSON.stringify(patch)).not.toBeNull();
+    }
     await ownerB.from('finance_transactions').delete().eq('id', income.id);
     expect(Number((await admin.from('finance_transactions').select('amount').eq('id', income.id).single()).data!.amount)).toBe(50);
 
@@ -114,6 +117,34 @@ describe('Maliyyə', () => {
   });
 });
 
+// 2026-12-06: a typed line can be corrected, not only deleted.
+describe('correcting a line', () => {
+  const fix = line('expense', 10);
+
+  it('changes it, and the database writes who changed what', async () => {
+    expect(await store.addFinanceTransaction(fix)).toBeNull();
+    expect(await store.updateFinanceTransaction({ ...fix, amount: 12, note: 'düzəliş' })).toBeNull();
+    const { data: row } = await admin.from('finance_transactions').select('amount, note, kind, edits').eq('id', fix.id).single();
+    expect([Number(row!.amount), row!.note, row!.kind]).toEqual([12, 'düzəliş', 'expense']);
+    expect(row!.edits).toEqual([
+      expect.objectContaining({ field: 'amount', from: 10, to: 12, by: 'autotest-b-owner' }),
+      expect.objectContaining({ field: 'note', from: null, to: 'düzəliş', by: 'autotest-b-owner' }),
+    ]);
+    // The page reads it back with its history.
+    const { data } = await balances();
+    expect(data.transactions.find(t => t.id === fix.id)!.edits).toHaveLength(2);
+  });
+
+  it('refuses a deleted line, and a deleted account', async () => {
+    expect(await store.updateFinanceTransaction({ ...income, amount: 9 })).toMatch(/silinib/);
+    expect(Number((await admin.from('finance_transactions').select('amount').eq('id', income.id).single()).data!.amount)).toBe(50);
+    expect(await store.updateFinanceTransaction({ ...fix, amount: 12, note: 'düzəliş', accountId: acc.empty })).not.toBeNull();
+    expect((await admin.from('finance_transactions').select('account_id').eq('id', fix.id).single()).data!.account_id).toBe(acc.cash);
+    // Out of the balances again: the sums below stay as they were.
+    expect(await store.deleteFinanceTransaction(fix.id, 'autotest')).toBeNull();
+  });
+});
+
 describe('a closed month', () => {
   const old = line('income', 7, { happenedAt: '2020-01-10T12:00:00Z' });
 
@@ -137,6 +168,15 @@ describe('a closed month', () => {
     expect((await admin.from('finance_transactions').select('deleted_at').eq('id', old.id).single()).data!.deleted_at).toBeNull();
     // Today is not closed.
     expect(await store.addFinanceTransaction(line('expense', 3))).toBeNull();
+  });
+
+  it('has no line changed, and takes none moved into it', async () => {
+    expect(await store.updateFinanceTransaction({ ...old, amount: 8 })).toMatch(/bağlanmış aya/);
+    expect(Number((await admin.from('finance_transactions').select('amount').eq('id', old.id).single()).data!.amount)).toBe(7);
+    const now = line('expense', 4);
+    expect(await store.addFinanceTransaction(now)).toBeNull();
+    expect(await store.updateFinanceTransaction({ ...now, happenedAt: '2020-01-15T12:00:00Z' })).toMatch(/bağlanmış aya/);
+    expect(await store.deleteFinanceTransaction(now.id, 'autotest')).toBeNull();
   });
 
   it('is never changed or removed by the owner', async () => {
