@@ -67,6 +67,8 @@ beforeAll(async () => {
     company_id: companyB.id, name: 'Autotest kabab', price: 5, category: 'Autotest', position: 0, kind: 'product', station_id: stationId,
   }).select('id').single()).data!.id;
   if (!stationId || !kebabId) throw new Error('autotest-b station or dish missing');
+  // The red warning is only for a sex with a printer (lib/print-failed.ts).
+  await admin.from('stations').update({ printer_ip: 'usb' }).eq('id', stationId);
 
   const { data: old } = await admin.from('orders').select('id').eq('company_id', companyB.id).eq('note', NOTE);
   const oldIds = (old ?? []).map(o => o.id);
@@ -168,6 +170,31 @@ describe('kitchen tickets', () => {
     const [again] = await claim();
     await send(reportJob, { id: again.id, outcome: { result: 'printed' } });
     expect((await failures()).body.orderIds).not.toContain(orderId);
+  });
+
+  // 2026-12-06: a USB sex unplugged everywhere, or a LAN printer with no exe
+  // open, never tries the ticket, so it never "failed" and nobody was warned.
+  it('show a ticket nobody could even try after 45 s, but never for a sex without a printer', async () => {
+    const failures = async () => (await send(printFailures, {})).body.orderIds as string[];
+    expect((await send(addItems, { orderId, items: [line(randomUUID(), 'Autotest kabab', kebabId, 1)] })).body.ok).toBe(true);
+    const job = (await jobsOfOrder()).find(j => j.status === 'pending' && j.attempts === 0)!;
+    expect(job).toBeDefined();
+    expect(await failures()).not.toContain(orderId);
+
+    const minuteAgo = new Date(Date.now() - 60_000).toISOString();
+    await admin.from('print_jobs').update({ created_at: minuteAgo }).eq('id', job.id);
+    expect(await failures()).toContain(orderId);
+
+    await admin.from('stations').update({ printer_ip: null }).eq('id', stationId);
+    try {
+      expect(await failures()).not.toContain(orderId);
+    } finally {
+      await admin.from('stations').update({ printer_ip: 'usb' }).eq('id', stationId);
+    }
+    const [taken] = await claim();
+    expect(taken?.id).toBe(job.id);
+    await send(reportJob, { id: taken.id, outcome: { result: 'printed' } });
+    expect(await failures()).not.toContain(orderId);
   });
 
   it('"Yenidən çap" prints a ticket over an hour old, which a till no longer takes by itself', async () => {

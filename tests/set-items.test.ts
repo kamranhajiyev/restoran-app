@@ -84,9 +84,12 @@ describe('Cəmi is counted in one place', () => {
   // Owner report, 2026-10-14: a set made from the quick-add row opened in
   // Düzəlt with no Set button and no contents until the page was refreshed.
   it('a quick-added item opens in Düzəlt as known-empty, not unloaded', () => {
+    // Built in lib/menu-add for the quick-add row and the add window alike.
+    const add = readFileSync('lib/menu-add.ts', 'utf8');
+    expect(add).toMatch(/setItems: input\.setsLoaded \? \[\] : undefined,/);
+    expect(add).toMatch(/modifierGroupIds: input\.modifiersLoaded \? \[\] : undefined,/);
     const quick = admin.slice(admin.indexOf('function submitQuickAdd'), admin.indexOf('function addVariant'));
-    expect(quick).toMatch(/setItems: setsLoaded \? \[\] : undefined,/);
-    expect(quick).toMatch(/modifierGroupIds: modifiersLoaded \? \[\] : undefined,/);
+    expect(quick.match(/newMenuItem\(\{[^}]*setsLoaded, modifiersLoaded/g)?.length).toBe(2);
   });
 
   // It sends them since 2026-10-29: the exe and APK need them to print each

@@ -8,9 +8,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isUnprinted, retryUnprinted, unprintedOrders } from '@/lib/print-failed';
+import { STUCK_AFTER_MS, isUnprinted, keepDismissed, printWarnings, retryUnprinted, unprintedOrders } from '@/lib/print-failed';
 
-type Call = { op: 'select' | 'update'; values?: unknown; filters: [string, string, unknown][] };
+type Call = { op: 'select' | 'update'; columns?: string; values?: unknown; filters: [string, string, unknown][] };
 
 function fakeDb(rows: unknown[] = []) {
   const calls: Call[] = [];
@@ -18,7 +18,8 @@ function fakeDb(rows: unknown[] = []) {
     from: () => {
       const call: Call = { op: 'select', filters: [] };
       const chain = {
-        select: () => chain,
+        select: (c: string) => { call.columns = c; return chain; },
+        not: (c: string, op: string, v: unknown) => { call.filters.push(['not', c, [op, v]]); return chain; },
         update: (values: unknown) => { call.op = 'update'; call.values = values; return chain; },
         eq: (c: string, v: unknown) => { call.filters.push(['eq', c, v]); return chain; },
         neq: (c: string, v: unknown) => { call.filters.push(['neq', c, v]); return chain; },
@@ -34,25 +35,61 @@ function fakeDb(rows: unknown[] = []) {
 }
 
 describe('a kitchen ticket counts as not come out', () => {
+  const lan = '192.168.1.50';
+
   it('after one failed try, not only after all five', () => {
-    expect(isUnprinted({ status: 'pending', attempts: 1 })).toBe(true);
-    expect(isUnprinted({ status: 'printing', attempts: 2 })).toBe(true);
-    expect(isUnprinted({ status: 'failed', attempts: 5 })).toBe(true);
+    expect(isUnprinted({ status: 'pending', attempts: 1, printer: lan })).toBe(true);
+    expect(isUnprinted({ status: 'printing', attempts: 2, printer: lan })).toBe(true);
+    expect(isUnprinted({ status: 'failed', attempts: 5, printer: 'usb' })).toBe(true);
   });
 
-  it('never while untried, or once printed', () => {
-    expect(isUnprinted({ status: 'pending', attempts: 0 })).toBe(false);
-    expect(isUnprinted({ status: 'printed', attempts: 3 })).toBe(false);
+  it('never while freshly sent, or once printed', () => {
+    const now = Date.now();
+    const justNow = new Date(now - 5_000).toISOString();
+    expect(isUnprinted({ status: 'pending', attempts: 0, created_at: justNow, printer: lan }, now)).toBe(false);
+    expect(isUnprinted({ status: 'printed', attempts: 3, printer: lan })).toBe(false);
+  });
+
+  // Kamran, 2026-12-06: a "USB" sex with its printer unplugged, or a network
+  // printer with no exe open, is never tried — so it never "failed" and never
+  // warned, while the kitchen got nothing.
+  it('also when nobody could even try it for a while, USB or network alike', () => {
+    const now = Date.now();
+    const old = new Date(now - STUCK_AFTER_MS - 1_000).toISOString();
+    expect(isUnprinted({ status: 'pending', attempts: 0, created_at: old, printer: 'usb' }, now)).toBe(true);
+    expect(isUnprinted({ status: 'pending', attempts: 0, created_at: old, printer: lan }, now)).toBe(true);
+  });
+
+  it('never for a sex with no printer — a place without printers is not warned on every order', () => {
+    const now = Date.now();
+    const old = new Date(now - 60 * 60_000).toISOString();
+    for (const printer of [null, undefined, '', '  ']) {
+      expect(isUnprinted({ status: 'pending', attempts: 0, created_at: old, printer }, now)).toBe(false);
+      expect(isUnprinted({ status: 'failed', attempts: 5, created_at: old, printer }, now)).toBe(false);
+    }
   });
 
   it('is asked of the database with the same rule, for this restaurant only', async () => {
     const { db, calls } = fakeDb([{ order_id: 'o1' }, { order_id: 'o1' }, { order_id: 'o2' }]);
+    const before = Date.now();
     expect(await unprintedOrders(db, 'c1')).toEqual(['o1', 'o2']);
-    expect(calls[0].filters.slice(0, 3)).toEqual([
+    expect(calls[0].filters.slice(0, 2)).toEqual([
       ['eq', 'company_id', 'c1'],
       ['neq', 'status', 'printed'],
-      ['or', '', 'status.eq.failed,attempts.gt.0'],
     ]);
+    const or = calls[0].filters.find(f => f[0] === 'or')![2] as string;
+    expect(or).toMatch(/^status\.eq\.failed,attempts\.gt\.0,created_at\.lt\.(.+)$/);
+    const cut = Date.parse(or.split('created_at.lt.')[1]);
+    expect(before - cut).toBeGreaterThanOrEqual(STUCK_AFTER_MS - 50);
+    expect(before - cut).toBeLessThan(STUCK_AFTER_MS + 5_000);
+  });
+
+  it('only for a sex that has a printer', async () => {
+    const { db, calls } = fakeDb([]);
+    await unprintedOrders(db, 'c1');
+    expect(calls[0].columns).toMatch(/stations!inner\(printer_ip\)/);
+    expect(calls[0].filters).toContainEqual(['not', 'stations.printer_ip', ['is', null]]);
+    expect(calls[0].filters).toContainEqual(['neq', 'stations.printer_ip', '']);
   });
 
   it('reads only the last three days, not the whole print history', async () => {
@@ -74,6 +111,24 @@ describe('a kitchen ticket counts as not come out', () => {
     expect(calls[0].filters).toContainEqual(['in', 'status', ['failed', 'pending']]);
     expect(calls[0].filters).toContainEqual(['eq', 'company_id', 'c1']);
     expect(calls[0].filters).toContainEqual(['eq', 'order_id', 'o1']);
+  });
+});
+
+describe('the pop-up across the top of the seller page', () => {
+  const orders = [{ id: 'o1' }, { id: 'o2' }, { id: 'o3' }];
+
+  it('names every unprinted order shown on the page, not ones closed with "Bağla"', () => {
+    expect(printWarnings(new Set(['o1', 'o3', 'gone']), orders, new Set(['o3']))).toEqual([{ id: 'o1' }]);
+  });
+
+  it('"Bağla" lasts only while the ticket stays unprinted, so the next failure shows again', () => {
+    expect([...keepDismissed(new Set(['o1', 'o2']), new Set(['o2']))]).toEqual(['o2']);
+  });
+
+  it('is on the seller page, outside the order list', () => {
+    const page = readFileSync('app/seller/page.tsx', 'utf8');
+    expect(page).toMatch(/printWarnings\(printFailed, orders, printDismissed\)/);
+    expect(page).toMatch(/<PrintMissedBanner\s+orders=\{printWarned\}/);
   });
 });
 

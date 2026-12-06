@@ -44,7 +44,8 @@ describe('a shop\'s admin', () => {
     expect(admin).toMatch(/\$\{isShop \? 'hidden' : ''\}`\}>\s*\{\(\[\['items', 'Məhsullar'\], \['stations', 'Sexlər'\]/);
     expect(admin).toMatch(/\{!isShop && stations\.length > 0 && form\.kind !== 'set' && \(/);
     expect(admin).toMatch(/filter\(\(\[val\]\) => !\(isShop && val === 'meal'\)\)/);
-    expect(admin).toMatch(/kind: kindFilter === 'all' \? \(isShop \? 'product' : 'meal'\) : kindFilter/);
+    // Built in lib/menu-add (tests/menu-add.test.ts) for both ways of adding.
+    expect(readFileSync('lib/menu-add.ts', 'utf8')).toMatch(/input\.kindFilter === 'all' \? \(input\.isShop \? 'product' : 'meal'\) : input\.kindFilter/);
   });
 
   it('has no tables on the Onlayn tab, and its QR switches show without them', () => {

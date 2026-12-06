@@ -1,5 +1,5 @@
 // Which orders have a kitchen ticket that has not come out, for the red
-// "Sexə çıxmadı" warning on the seller page.
+// "Sexə çıxmadı" warning on the seller page — USB or network printer alike.
 //
 // It used to be only tickets given up on after five tries — a minute or two
 // with a dead printer, and then only noticed when the order list changed. A
@@ -13,14 +13,31 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-/** Not printed, and at least one try at it failed. */
-export function isUnprinted(job: { status: string; attempts: number }): boolean {
+// A ticket nobody even tried also counts once it has waited this long: a
+// "USB" sex whose printer is unplugged everywhere, or a network printer with no
+// exe or phone app open to reach it, is never tried, so it never failed — and
+// the kitchen never got the order. The queue normally prints within 5-15 s.
+export const STUCK_AFTER_MS = 45_000;
+
+/**
+ * Not printed, and either a try at it failed or it has waited too long.
+ * Only for a sex with a printer: a place that works without one is never
+ * warned, however many orders it sends.
+ */
+export function isUnprinted(
+  job: { status: string; attempts: number; created_at?: string; printer?: string | null },
+  now = Date.now(),
+): boolean {
+  if (!job.printer?.trim()) return false;
   if (job.status === 'printed') return false;
-  return job.status === 'failed' || job.attempts > 0;
+  if (job.status === 'failed' || job.attempts > 0) return true;
+  return !!job.created_at && now - Date.parse(job.created_at) >= STUCK_AFTER_MS;
 }
 
-// The same rule as a PostgREST filter: (failed or tried) and not printed.
-const TRIED = 'status.eq.failed,attempts.gt.0';
+// The same rule as a PostgREST filter: (failed or tried or waited too long)
+// and not printed. The sex has a printer: an inner join on stations below.
+const tried = (now: number) =>
+  `status.eq.failed,attempts.gt.0,created_at.lt.${new Date(now - STUCK_AFTER_MS).toISOString()}`;
 
 // Only tickets from the last three days: the seller page shows today's orders
 // and older open ones, and without a limit every till read the restaurant's
@@ -29,12 +46,15 @@ export const SHOWN_FOR_MS = 3 * 24 * 60 * 60_000;
 
 /** Ids of orders with an unprinted ticket, or null when the read failed. */
 export async function unprintedOrders(db: SupabaseClient, companyId: string): Promise<string[] | null> {
+  const now = Date.now();
   const { data, error } = await db.from('print_jobs')
-    .select('order_id')
+    .select('order_id, stations!inner(printer_ip)')
     .eq('company_id', companyId)
     .neq('status', 'printed')
-    .or(TRIED)
-    .gte('created_at', new Date(Date.now() - SHOWN_FOR_MS).toISOString());
+    .or(tried(now))
+    .not('stations.printer_ip', 'is', null)
+    .neq('stations.printer_ip', '')
+    .gte('created_at', new Date(now - SHOWN_FOR_MS).toISOString());
   if (error || !data) return null;
   return [...new Set(data.map(r => r.order_id as string))];
 }
@@ -53,6 +73,22 @@ export async function retryUnprinted(db: SupabaseClient, companyId: string, orde
     .eq('company_id', companyId)
     .eq('order_id', orderId)
     .in('status', ['failed', 'pending'])
-    .or(TRIED);
+    .or(tried(Date.now()));
   return error ? error.message : null;
+}
+
+/**
+ * The orders the pop-up across the top of the seller page names: unprinted,
+ * shown on the page, and not closed with "Bağla" since this failure began.
+ * The badge in the order list stays either way; only the pop-up goes.
+ */
+export function printWarnings<O extends { id: string }>(
+  failed: ReadonlySet<string>, orders: readonly O[], dismissed: ReadonlySet<string>,
+): O[] {
+  return orders.filter(o => failed.has(o.id) && !dismissed.has(o.id));
+}
+
+/** "Bağla" lasts only while the ticket stays unprinted: a new failure shows again. */
+export function keepDismissed(dismissed: ReadonlySet<string>, failed: ReadonlySet<string>): Set<string> {
+  return new Set([...dismissed].filter(id => failed.has(id)));
 }

@@ -116,6 +116,7 @@ import { INGREDIENTS_MAX, takesIngredients } from '@/lib/ingredients';
 import { lowStock } from '@/lib/low-stock';
 import { afterReturns, filterReturnList, netOfReturns, returnReceipt, returnTotals, type SaleReturn } from '@/lib/returns';
 import { barcodeOwner, cleanBarcode } from '@/lib/barcode';
+import { addWindowCategory, newMenuItem, typedPrice } from '@/lib/menu-add';
 
 // RPC raise messages are machine codes — translated here for display
 const STAFF_ERRORS: Record<string, string> = {
@@ -714,13 +715,8 @@ function AdminPageContent() {
   const [inkInput, setInkInput] = useState('');
   const [inkBusy, setInkBusy] = useState(false);
   const inkId = useRef<string | null>(null);
-  // Kassa corrections. The unlock is deliberately component state, not localStorage:
-  // it lapses on reload, so a terminal left open doesn't stay editable.
-  const [kassaEditUnlocked, setKassaEditUnlocked] = useState(false);
-  const [kassaPwPrompt, setKassaPwPrompt] = useState<null | (() => void)>(null);
-  const [kassaPwInput, setKassaPwInput] = useState('');
-  const [kassaPwError, setKassaPwError] = useState<string | null>(null);
-  const [kassaPwBusy, setKassaPwBusy] = useState(false);
+  // Kassa corrections. No password box: the database writes every correction
+  // with the signed-in name and the time, and that history stays on the shift.
   const [editingMovement, setEditingMovement] = useState<{ shiftId: string; movementId: string } | null>(null);
   const [movEditAmount, setMovEditAmount] = useState('');
   const [movEditReason, setMovEditReason] = useState('');
@@ -1348,40 +1344,16 @@ function AdminPageContent() {
   }
 
   // ── Kassa corrections ──────────────────────────────────────────────────────
-  // Every correction goes through here first: the owner's own password, once per
-  // session. A cashier left alone at an admin screen shouldn't be able to rewrite
-  // yesterday's takings.
-  function requireKassaUnlock(action: () => void) {
-    if (kassaEditUnlocked) { action(); return; }
-    setKassaPwInput(''); setKassaPwError(null);
-    setKassaPwPrompt(() => action);
-  }
-
-  async function handleKassaUnlock(e: React.FormEvent) {
-    e.preventDefault();
-    const session = getSession();
-    if (!session) { router.replace('/login'); return; }
-    setKassaPwBusy(true); setKassaPwError(null);
-    const ok = await verifyPassword(session.id, kassaPwInput);
-    setKassaPwBusy(false);
-    if (!ok) { setKassaPwError('Şifrə səhvdir'); setKassaPwInput(''); return; }
-    const pending = kassaPwPrompt;
-    setKassaEditUnlocked(true);
-    setKassaPwPrompt(null);
-    setKassaPwInput('');
-    pending?.();
-  }
-
+  // Open straight away, no password (owner's wish, 2026-12-06). Who changed
+  // what and when is still written by the database on every correction.
   function startMovementEdit(shiftId: string, m: ShiftMovement) {
     if (!m.id) return;
-    requireKassaUnlock(() => {
-      setKassaEditError(null);
-      setEditingTotalsId(null);
-      setEditingMovement({ shiftId, movementId: m.id! });
-      setMovEditAmount(Math.abs(m.amount).toString());
-      setMovEditReason(m.reason);
-      setMovEditOut(m.amount < 0);
-    });
+    setKassaEditError(null);
+    setEditingTotalsId(null);
+    setEditingMovement({ shiftId, movementId: m.id });
+    setMovEditAmount(Math.abs(m.amount).toString());
+    setMovEditReason(m.reason);
+    setMovEditOut(m.amount < 0);
   }
 
   // A return's cash line belongs to the return (20261119_return_kassa_line.sql).
@@ -1411,24 +1383,20 @@ function AdminPageContent() {
 
   async function handleDeleteMovement(shiftId: string, m: ShiftMovement) {
     if (!m.id) return;
-    requireKassaUnlock(async () => {
-      if (!confirm(`"${m.reason}" (${m.amount.toFixed(2)} ₼) silinsin?\n\nSilinmiş hərəkət düzəliş tarixçəsində qalır.`)) return;
-      setKassaEditBusy(true); setKassaEditError(null);
-      const err = await deleteShiftMovement(shiftId, m.id!, adminName);
-      setKassaEditBusy(false);
-      if (err) { setKassaEditError(isReturnLine(err) ?? 'Hərəkət silinmədi. Yenidən cəhd edin.'); return; }
-      await refreshKassa();
-    });
+    if (!confirm(`"${m.reason}" (${m.amount.toFixed(2)} ₼) silinsin?\n\nSilinmiş hərəkət düzəliş tarixçəsində qalır.`)) return;
+    setKassaEditBusy(true); setKassaEditError(null);
+    const err = await deleteShiftMovement(shiftId, m.id, adminName);
+    setKassaEditBusy(false);
+    if (err) { setKassaEditError(isReturnLine(err) ?? 'Hərəkət silinmədi. Yenidən cəhd edin.'); return; }
+    await refreshKassa();
   }
 
   function startTotalsEdit(s: CashShift) {
-    requireKassaUnlock(() => {
-      setKassaEditError(null);
-      setEditingMovement(null);
-      setEditingTotalsId(s.id);
-      setTotalsCashInput((s.countedCash ?? 0).toString());
-      setTotalsCardInput(s.countedCard !== undefined ? s.countedCard.toString() : '');
-    });
+    setKassaEditError(null);
+    setEditingMovement(null);
+    setEditingTotalsId(s.id);
+    setTotalsCashInput((s.countedCash ?? 0).toString());
+    setTotalsCardInput(s.countedCard !== undefined ? s.countedCard.toString() : '');
   }
 
   async function saveTotalsEdit(s: CashShift) {
@@ -1924,22 +1892,42 @@ function AdminPageContent() {
 
   function submitQuickAdd(cat: string) {
     if (quickAdd.cat !== cat) return;
-    const name = quickAdd.name.trim();
-    const price = parseFloat(quickAdd.price);
-    if (!name || isNaN(price) || price < 0) return;
-    // Follow the active filter tab: creating under "Məhsullar" makes a product,
-    // under "Setlər" a set (filled in with Düzəlt), otherwise a meal.
-    // A new item has no parts and no modifier sets. Saying so ([], not undefined)
-    // lets Düzəlt show Növ and the set contents without a page refresh.
-    const item: MenuItem = {
-      id: crypto.randomUUID(), name, price: Math.round(price * 100) / 100, category: cat, available: true, kind: kindFilter === 'all' ? (isShop ? 'product' : 'meal') : kindFilter,
-      setItems: setsLoaded ? [] : undefined,
-      modifierGroupIds: modifiersLoaded ? [] : undefined,
-    };
+    const item = newMenuItem({ name: quickAdd.name, price: quickAdd.price, category: cat, kindFilter, isShop, setsLoaded, modifiersLoaded, barcodesLoaded });
+    if (!item) return;
     const updated = [...menu, item];
     setMenu(updated);
     setQuickAdd({ cat, name: '', price: '' });
     persistMenu(updated);
+  }
+
+  // "Məhsul əlavə et" window (lib/menu-add): the top button or a category's +,
+  // so nobody scrolls under a long category to reach its quick-add row. It
+  // stays open for the next one; the last added can be opened in Düzəlt.
+  const [addWin, setAddWin] = useState<{ cat: string; name: string; price: string; barcode: string; added: MenuItem | null } | null>(null);
+  const lastAddCat = useRef<string | null>(null);
+  const addWinNameRef = useRef<HTMLInputElement>(null);
+  function openAddWindow(pressed: string | null) {
+    setAddWin({ cat: addWindowCategory(categories, pressed, lastAddCat.current), name: '', price: '', barcode: '', added: null });
+  }
+  const addWinBarcodeOwner = addWin && isShop && barcodesLoaded ? barcodeOwner(menu, addWin.barcode, { itemId: null }) : null;
+  function submitAddWindow() {
+    if (!addWin || addWinBarcodeOwner) return;
+    const item = newMenuItem({ name: addWin.name, price: addWin.price, category: addWin.cat, barcode: addWin.barcode, kindFilter, isShop, setsLoaded, modifiersLoaded, barcodesLoaded });
+    if (!item) return;
+    const updated = [...menu, item];
+    setMenu(updated);
+    persistMenu(updated);
+    lastAddCat.current = item.category;
+    setAddWin({ cat: item.category, name: '', price: '', barcode: '', added: item });
+    addWinNameRef.current?.focus();
+  }
+  // Opens the item just added in Düzəlt, in its place in the list: its
+  // category opened and the search cleared, or the form would not be there.
+  function editAddedItem(item: MenuItem) {
+    setAddWin(null);
+    setMenuSearch('');
+    if (collapsedCats.has(item.category)) toggleCatCollapsed(item.category);
+    openEdit(item);
   }
 
   function addVariant() {
@@ -3398,7 +3386,7 @@ function AdminPageContent() {
       {mobileOpen && (
         <>
           <div className="fixed inset-0 bg-black/30 z-[60] md:hidden" onClick={() => setMobileOpen(false)} />
-          <div className="fixed inset-y-0 left-0 z-[70] w-64 md:hidden shadow-xl">
+          <div className="fixed inset-y-0 left-0 z-[70] w-64 md:hidden shadow-xl overflow-y-auto overscroll-contain bg-white">
             <div className="absolute top-3 right-3 z-10">
               <button onClick={() => setMobileOpen(false)} className="w-8 h-8 flex items-center justify-center rounded-lg bg-stone-100 text-stone-600">
                 <X className="w-4 h-4" />
@@ -3412,7 +3400,7 @@ function AdminPageContent() {
       <div className="flex min-h-[calc(100vh-4rem)] bg-white">
 
         {/* ── Desktop sidebar ── */}
-        <aside className={`hidden md:block flex-shrink-0 sticky top-16 self-start h-[calc(100vh-4rem)] transition-all duration-200 border-r border-stone-100/60 ${collapsed ? 'w-14' : 'w-56'}`}>
+        <aside className={`hidden md:block flex-shrink-0 sticky top-16 self-start h-[calc(100vh-4rem)] overflow-y-auto transition-all duration-200 border-r border-stone-100/60 ${collapsed ? 'w-14' : 'w-56'}`}>
           <SidebarContent />
         </aside>
 
@@ -4672,9 +4660,14 @@ function AdminPageContent() {
                     <Trash2 className="w-4 h-4" />
                     {trash.length > 0 && <span className="absolute -top-1 -right-1 w-4 h-4 bg-red-400 text-white text-[10px] rounded-full flex items-center justify-center font-semibold">{trash.length}</span>}
                   </button>
-                  <button onClick={() => { setNewCat(''); setShowCatDialog(true); }} className="flex items-center gap-2 bg-primary-800 hover:bg-primary-900 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors shadow-sm">
-                    <Plus className="w-4 h-4" /> Kateqoriya əlavə et
+                  <button onClick={() => { setNewCat(''); setShowCatDialog(true); }} className="flex items-center gap-2 bg-white border border-stone-200 hover:bg-stone-50 text-stone-700 text-sm font-medium px-3 sm:px-4 py-2 rounded-lg transition-colors">
+                    <Plus className="w-4 h-4" /> Kateqoriya<span className="hidden sm:inline"> əlavə et</span>
                   </button>
+                  {categories.length > 0 && (
+                    <button onClick={() => openAddWindow(null)} className="flex items-center gap-2 bg-primary-800 hover:bg-primary-900 text-white text-sm font-medium px-3 sm:px-4 py-2 rounded-lg transition-colors shadow-sm">
+                      <Plus className="w-4 h-4" /> Məhsul<span className="hidden sm:inline"> əlavə et</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -4730,6 +4723,9 @@ function AdminPageContent() {
                         <ChevronDown className={`w-4 h-4 text-stone-500 group-hover/toggle:text-stone-600 transition-transform shrink-0 ${isCollapsed ? '-rotate-90' : ''}`} />
                         <p className="text-sm font-semibold text-stone-700 group-hover/toggle:text-stone-900 uppercase tracking-wide truncate transition-colors">{cat}</p>
                         <span className="text-xs font-semibold text-stone-500 bg-stone-100 rounded-full px-1.5 py-0.5">{items.length}</span>
+                      </button>
+                      <button onClick={() => openAddWindow(cat)} title="Bu kateqoriyaya məhsul əlavə et" className="shrink-0 w-6 h-6 flex items-center justify-center rounded-lg text-primary-700 hover:bg-primary-50 transition-colors">
+                        <Plus className="w-4 h-4" />
                       </button>
                       {!catAvailable && <span className="text-xs bg-stone-100 text-stone-500 px-1.5 py-0.5 rounded font-medium">Gizli</span>}
                       {catAvailable && catQrVisible === false && <span className="text-xs bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded font-medium">QR gizli</span>}
@@ -5914,38 +5910,6 @@ function AdminPageContent() {
         </div>
       )}
 
-      {/* ── Kassa correction password gate ─────────────────────────────── */}
-      {kassaPwPrompt && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <form onSubmit={handleKassaUnlock} className="bg-white rounded-xl p-6 w-full max-w-xs shadow-xl">
-            <div className="flex items-center gap-2 mb-1">
-              <Lock className="w-4 h-4 text-stone-400" />
-              <h3 className="font-semibold text-stone-800">Kassa düzəlişi</h3>
-            </div>
-            <p className="text-xs text-stone-500 mb-4">Kassa qeydlərinə düzəliş etmək üçün öz şifrənizi daxil edin. Hər düzəliş kim və nə vaxt etdiyi ilə birlikdə yazılır.</p>
-            <input
-              type="password" autoFocus placeholder="Şifrə"
-              value={kassaPwInput}
-              onChange={e => setKassaPwInput(e.target.value)}
-              className="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-700"
-            />
-            {kassaPwError && <p className="text-xs font-semibold text-red-500 mt-2">{kassaPwError}</p>}
-            <div className="flex gap-2 justify-end mt-4">
-              <button
-                type="button"
-                onClick={() => { setKassaPwPrompt(null); setKassaPwInput(''); setKassaPwError(null); }}
-                className="text-sm font-semibold text-stone-500 px-3 py-2 rounded-lg hover:bg-stone-100 transition-colors"
-              >Ləğv et</button>
-              <button
-                type="submit"
-                disabled={kassaPwBusy || !kassaPwInput}
-                className="bg-stone-900 hover:bg-stone-800 disabled:opacity-40 text-white text-sm font-semibold px-4 py-2 rounded-lg transition-colors"
-              >Təsdiqlə</button>
-            </div>
-          </form>
-        </div>
-      )}
-
       {/* ── QR code modal ──────────────────────────────────────────────── */}
       {qrTable && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
@@ -6175,6 +6139,67 @@ function AdminPageContent() {
       )}
 
       {/* ── New category dialog ─────────────────────────────────────────── */}
+      {/* ── Məhsul əlavə et window (lib/menu-add) ─────────────────────────── */}
+      {addWin && (() => {
+        const priceOk = typedPrice(addWin.price) !== null;
+        const canAdd = addWin.name.trim() !== '' && priceOk && addWin.cat !== '' && !addWinBarcodeOwner;
+        const withBarcode = isShop && barcodesLoaded;
+        const field = 'w-full border border-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-700 bg-white';
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
+            <form onSubmit={e => { e.preventDefault(); submitAddWindow(); }} className="bg-white rounded-xl shadow-xl p-6 w-full max-w-sm space-y-3">
+              <h3 className="text-base font-semibold text-stone-800">{quickAddPlaceholder(kindFilter, kind).replace(' adı…', '')}</h3>
+              <label className="block">
+                <span className="text-xs text-stone-500">Kateqoriya</span>
+                <select value={addWin.cat} onChange={e => setAddWin(w => w && { ...w, cat: e.target.value })} className={field + ' mt-1'}>
+                  {categories.map(c => <option key={c.name} value={c.name}>{c.name}</option>)}
+                </select>
+              </label>
+              <label className="block">
+                <span className="text-xs text-stone-500">Ad</span>
+                <input
+                  ref={addWinNameRef} autoFocus type="text" value={addWin.name}
+                  onChange={e => setAddWin(w => w && { ...w, name: e.target.value })}
+                  onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); document.getElementById('add-win-price')?.focus(); } }}
+                  className={field + ' mt-1'}
+                />
+              </label>
+              <div className={withBarcode ? 'grid grid-cols-2 gap-2' : ''}>
+                <label className="block">
+                  <span className="text-xs text-stone-500">Qiymət, ₼</span>
+                  <input
+                    id="add-win-price" type="text" inputMode="decimal" value={addWin.price}
+                    onChange={e => setAddWin(w => w && { ...w, price: e.target.value })}
+                    className={`${field} mt-1 text-right ${addWin.price !== '' && !priceOk ? 'border-red-400' : ''}`}
+                  />
+                </label>
+                {withBarcode && (
+                  <label className="block">
+                    <span className="text-xs text-stone-500">Barkod</span>
+                    <input
+                      type="text" placeholder="Skan edin" value={addWin.barcode}
+                      onChange={e => setAddWin(w => w && { ...w, barcode: e.target.value })}
+                      className={`${field} mt-1 ${addWinBarcodeOwner ? 'border-red-400 text-red-700' : ''}`}
+                    />
+                  </label>
+                )}
+              </div>
+              {addWinBarcodeOwner && <p className="text-xs text-red-600">Bu barkod artıq var: {addWinBarcodeOwner}</p>}
+              {addWin.added && (
+                <p className="text-xs text-green-700 bg-green-50 rounded-lg px-3 py-2 flex items-center gap-2">
+                  <span className="flex-1 min-w-0 truncate">✓ &ldquo;{addWin.added.name}&rdquo; əlavə olundu</span>
+                  <button type="button" onClick={() => editAddedItem(addWin.added!)} className="shrink-0 font-semibold text-blue-600 hover:text-blue-800">Düzəlt</button>
+                </p>
+              )}
+              <div className="flex gap-2 justify-end pt-1">
+                <button type="button" onClick={() => setAddWin(null)} className="px-4 py-2 text-sm rounded-lg border border-stone-200 text-stone-600 hover:bg-stone-50 transition-colors">Bağla</button>
+                <button type="submit" disabled={!canAdd} className="px-4 py-2 text-sm rounded-lg bg-primary-800 hover:bg-primary-900 disabled:opacity-40 text-white font-medium transition-colors">Əlavə et</button>
+              </div>
+            </form>
+          </div>
+        );
+      })()}
+
       {showCatDialog && (() => {
         const dup = categories.some(c => c.name === newCat.trim());
         return (

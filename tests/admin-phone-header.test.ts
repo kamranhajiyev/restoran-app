@@ -38,6 +38,12 @@ describe('the admin top bar fits a phone', () => {
     expect(admin).toMatch(/\{tab === 'settings' && \(\s*<div className="[^"]*max-w-full overflow-x-auto/);
   });
 
+  it('side menu scrolls when the screen is short (phone turned sideways)', () => {
+    // 740x360: the menu is taller than the screen; without a scroll the bottom items are cut.
+    expect(admin).toMatch(/fixed inset-y-0 left-0 z-\[70\] w-64 md:hidden[^"]*overflow-y-auto/);
+    expect(admin).toMatch(/<aside className=\{`hidden md:block[^`]*h-\[calc\(100vh-4rem\)\] overflow-y-auto/);
+  });
+
   it('padding and gaps are tighter below sm', () => {
     expect(header).toMatch(/flex items-center gap-2 sm:gap-3 px-3 sm:px-4/);
   });

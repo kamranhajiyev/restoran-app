@@ -54,6 +54,8 @@ import { CartItems } from '@/components/seller/CartItems';
 import { setCartLineNote } from '@/lib/item-note';
 import { addAgainLine, submitButton, takeBackOne } from '@/lib/add-again';
 import { OrderRow, ORDER_GRID } from '@/components/seller/OrderRow';
+import { PrintMissedBanner } from '@/components/seller/PrintMissedBanner';
+import { keepDismissed, printWarnings } from '@/lib/print-failed';
 import SplitBill from '@/components/seller/SplitBill';
 import { splitRequest, type SplitPart } from '@/lib/split-bill';
 import { PrintKitchenToggle } from '@/components/seller/PrintKitchenToggle';
@@ -1463,6 +1465,13 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
   // shown at once, until the server's answer takes over or 30 s pass.
   const [missedHere, setMissedHere] = useState<Map<string, number>>(new Map());
   const printFailed = useMemo(() => new Set([...serverFailed, ...missedHere.keys()]), [serverFailed, missedHere]);
+  // The pop-up across the top, on every screen (components/seller/PrintMissedBanner).
+  // "Bağla" hides it until a ticket of that order fails again.
+  const [printDismissed, setPrintDismissed] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    setPrintDismissed(prev => { const next = keepDismissed(prev, printFailed); return next.size === prev.size ? prev : next; });
+  }, [printFailed]);
+  const printWarned = useMemo(() => printWarnings(printFailed, orders, printDismissed), [printFailed, orders, printDismissed]);
   const markPrintMissed = useCallback((orderId: string) => {
     setMissedHere(prev => new Map(prev).set(orderId, Date.now()));
   }, []);
@@ -4083,6 +4092,12 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
           Yadda saxlanıldı
         </div>
       )}
+
+      <PrintMissedBanner
+        orders={printWarned}
+        onReprint={() => { for (const o of printWarned) void handleReprint(o.id); }}
+        onClose={() => setPrintDismissed(prev => new Set([...prev, ...printWarned.map(o => o.id)]))}
+      />
 
       {/* Offline, said once and plainly, across the top of the till.
           The corner badge answers "how much is waiting"; it does not answer the

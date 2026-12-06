@@ -8,6 +8,7 @@ export const SCREENS: [name: string, width: number, height: number][] = [
   ['Android', 360, 740],
   ['iPhone SE', 375, 667],
   ['iPhone 15', 393, 852],
+  ['iPhone SE yan', 667, 375],
   ['Telefon yan', 740, 360],
   ['iPad', 820, 1180],
   ['Till 1024', 1024, 768],
