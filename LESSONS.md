@@ -374,6 +374,15 @@ Guard: `tests/border-colour.test.ts`
 Customer till, 2026-11-03: fixed-width buttons took the order table's width; "Sifariş" shrank to nothing and its heading overlapped "Durum".
 Guard: `tests/order-row-narrow.test.ts`
 
+**What a phone hides (`hidden md:block`), does it still show somewhere else?**
+Xan İzqara 2, 2026-12-06: the owner's phone showed the admin order list with no time at all; the Vaxt column was desktop-only.
+Guard: `tests/admin-phone-time.test.ts`
+
+**Does the top bar fit a 375px phone with every button an account can have
+(məkan, terminal, install)?**
+Xan İzqara 2, 2026-12-06: the admin top bar was ~40px too wide; the page slid sideways and cut the order totals.
+Guard: `tests/admin-phone-header.test.ts`
+
 **When a shared part changes how it is drawn, does every paper or screen that
 uses it still draw whole?**
 Kamran, test, 2026-11-22: the Qaytarma slip shared the receipt's item columns; with the new paper it printed only the items, no name, total or refund line.

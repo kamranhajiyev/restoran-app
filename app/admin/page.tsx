@@ -3267,7 +3267,7 @@ function AdminPageContent() {
     >
 
       {/* ── Top header ── */}
-      <header className="sticky top-0 z-50 h-16 border-b border-stone-100/60 bg-white/80 backdrop-blur-sm flex items-center gap-3 px-4">
+      <header className="sticky top-0 z-50 h-16 border-b border-stone-100/60 bg-white/80 backdrop-blur-sm flex items-center gap-2 sm:gap-3 px-3 sm:px-4">
         {/* Mobile menu */}
         <button
           className="md:hidden w-9 h-9 flex items-center justify-center rounded-lg text-stone-600 hover:bg-stone-100"
@@ -3276,20 +3276,24 @@ function AdminPageContent() {
           <Menu className="w-5 h-5" />
         </button>
 
-        <div className="flex items-center gap-2 md:hidden">
+        {/* On a phone the name is what gives way: it shrinks (with "…") so the
+            buttons on the right always fit. A fixed width here made the bar
+            wider than a 375px screen and slid the whole page sideways. */}
+        <div className="flex items-center gap-2 md:hidden min-w-7 flex-1">
           {logoUrl ? (
-            <img src={logoUrl} alt="" className="w-7 h-7 rounded-lg object-cover border border-stone-100" />
+            <img src={logoUrl} alt="" className="w-7 h-7 shrink-0 rounded-lg object-cover border border-stone-100" />
           ) : logoUrl === undefined ? (
-            <div className="w-7 h-7 rounded-lg bg-stone-100" />
+            <div className="w-7 h-7 shrink-0 rounded-lg bg-stone-100" />
           ) : (
-            <div className="w-7 h-7 rounded-lg bg-primary-800 flex items-center justify-center">
+            <div className="w-7 h-7 shrink-0 rounded-lg bg-primary-800 flex items-center justify-center">
               <Coffee className="w-4 h-4 text-white" />
             </div>
           )}
-          <span className="font-semibold text-stone-800 text-sm truncate max-w-[160px]">{companyName}</span>
+          <span className="min-w-0 font-semibold text-stone-800 text-sm truncate">{companyName}</span>
         </div>
 
-        <div className="flex-1" />
+        {/* Desktop only: on a phone the name block above takes the free space. */}
+        <div className="hidden md:block flex-1" />
 
         <VenueSwitcher currentId={myCompanyId} onError={msg => setDialog({ title: 'Məkan açılmadı', message: msg })} />
 
@@ -3315,7 +3319,7 @@ function AdminPageContent() {
               router.push(`/s/${companySlug}/${sellerToken}`);
             }}
             title="Satıcı terminalını aç"
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-stone-50 border border-stone-100 rounded-lg hover:border-primary-300 hover:bg-primary-50 transition-colors mr-2"
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-stone-50 border border-stone-100 rounded-lg hover:border-primary-300 hover:bg-primary-50 transition-colors sm:mr-2"
           >
             <Tablet className="w-4 h-4 text-primary-700" />
             <span className="hidden sm:inline text-xs font-semibold text-primary-800">Satıcı terminalı</span>
@@ -3326,7 +3330,7 @@ function AdminPageContent() {
 
         <button
           onClick={openProfile}
-          className="flex items-center gap-2 px-3 py-1.5 bg-stone-50 border border-stone-100 rounded-lg hover:border-primary-300 hover:bg-primary-50 transition-colors"
+          className="flex items-center gap-2 px-1.5 sm:px-3 py-1.5 bg-stone-50 border border-stone-100 rounded-lg hover:border-primary-300 hover:bg-primary-50 transition-colors"
         >
           <div className="w-7 h-7 rounded-full bg-primary-100 flex items-center justify-center text-primary-900 text-xs font-semibold">
             {adminName[0]?.toUpperCase()}
@@ -3452,7 +3456,7 @@ function AdminPageContent() {
                   value={statsSub}
                   onChange={setStatsSub}
                 />
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
                   {(() => {
                     const presets = ([['bugün', 'Bu gün'], ['7g', '7 gün'], ['30g', '30 gün'], ['ay', 'Bu ay'], ['6ay', '6 ay'], ['1il', '1 il']] as [ChartPreset, string][]);
                     const today = businessToday(bizSettings);
@@ -3847,7 +3851,7 @@ function AdminPageContent() {
 
                 {rangeLoading && <span className="w-3.5 h-3.5 border-2 border-primary-200 border-t-primary-800 rounded-full animate-spin" />}
 
-                <div className="flex-1" />
+                <div className="hidden sm:block flex-1" />
 
                 {/* Offered only where the answer can differ. A company running
                     neither tables nor delivery has one kind of order and nothing
@@ -4118,7 +4122,7 @@ function AdminPageContent() {
                               Grey except Endirim (green, as on the till) and
                               "silinib", the one warning here. */}
                             <span className="flex items-center gap-1.5 mt-0.5 min-w-0">
-                              <span className="text-xs text-stone-500 truncate">{isShop ? `Qəbz №${orderLabel(order)}${order.courierId ? ` · ${order.sellerName}` : ''}` : `№${orderLabel(order)}${place ? ` · ${order.sellerName}` : ''}`}</span>
+                              <span className="text-xs text-stone-500 truncate"><span className="md:hidden">{formatTime(order.createdAt, bizSettings.timezone)} · </span>{isShop ? `Qəbz №${orderLabel(order)}${order.courierId ? ` · ${order.sellerName}` : ''}` : `№${orderLabel(order)}${place ? ` · ${order.sellerName}` : ''}`}</span>
                               <span className="hidden sm:contents">
                                 {(order.discountAmount ?? 0) > 0 && <Tag tone="good">Endirim −{order.discountAmount!.toFixed(2)} ₼</Tag>}
                                 {extra !== 0 && (
@@ -4138,6 +4142,12 @@ function AdminPageContent() {
                           {isShop && paidHow(order)
                             ? <span className={`inline-block text-xs px-2.5 py-0.5 rounded-full font-medium whitespace-nowrap ${paidHow(order) === 'Kuryerdə' ? 'bg-amber-50 text-amber-800' : 'bg-stone-100 text-stone-700'}`}>{paidHow(order)}</span>
                             : <span className={`inline-block text-xs px-2.5 py-0.5 rounded-full font-medium whitespace-nowrap ${STATUS_COLORS[order.status]}`}>{STATUS_LABELS[order.status]}</span>}
+                          {/* Phones have no Vaxt column: open and close times here,
+                              as on the seller page. */}
+                          <p className="md:hidden pt-3 text-xs text-stone-500">
+                            Açıldı: {formatDayMonthTime(order.createdAt, bizSettings.timezone)}
+                            {!isShop && <>{' · '}{closedAt ? `Bağlandı: ${formatTime(closedAt, bizSettings.timezone)}` : 'açıqdır'}</>}
+                          </p>
                         </span>
                         <span className="text-right tabular-nums">
                           <span className="block text-sm font-semibold text-stone-900">{orderTotal(order).toFixed(2)} ₼</span>
@@ -4622,7 +4632,7 @@ function AdminPageContent() {
           {tab === 'menu' && (
             <div className="max-w-3xl">
               {/* A shop has no kitchen stations and no modifiers: only its products. */}
-              <div className={`flex items-center gap-2 mb-5 ${isShop ? 'hidden' : ''}`}>
+              <div className={`flex flex-wrap items-center gap-2 mb-5 ${isShop ? 'hidden' : ''}`}>
                 {([['items', 'Məhsullar'], ['stations', 'Sexlər'], ['modifiers', 'Modifikatorlar']] as const).map(([val, label]) => (
                   <button
                     key={val}
@@ -4654,9 +4664,9 @@ function AdminPageContent() {
               )}
 
               {menuView === 'items' && (<>
-              <div className="flex items-center justify-between mb-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
                 <p className="text-sm font-semibold text-stone-600">{menu.filter(m => categories.some(c => c.name === m.category)).length} məhsul</p>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <input ref={importFileRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={handleImportFile} />
                   <button onClick={() => importFileRef.current?.click()} title="Excel-dən idxal et" className="flex items-center gap-1.5 text-sm text-stone-500 hover:text-stone-600 px-3 py-2 rounded-lg hover:bg-stone-100 transition-colors">
                     <Download className="w-4 h-4" /> <span className="hidden sm:inline">İdxal</span>
@@ -4674,7 +4684,7 @@ function AdminPageContent() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 mb-3">
+              <div className="flex flex-wrap items-center gap-2 mb-3">
                 {([['all', 'Hamısı'], ['meal', 'Yeməklər'], ['product', 'Məhsullar'], ['set', 'Setlər']] as const).filter(([val]) => !(isShop && val === 'meal')).filter(([val]) => val !== 'set' || setsLoaded).map(([val, label]) => (
                   <button
                     key={val}
@@ -4893,7 +4903,7 @@ function AdminPageContent() {
                       <input
                         readOnly
                         value={terminalUrl}
-                        className="flex-1 text-xs bg-stone-50 border border-stone-200 rounded-lg px-3 py-2 text-stone-700 font-mono truncate focus:outline-none"
+                        className="flex-1 min-w-0 text-xs bg-stone-50 border border-stone-200 rounded-lg px-3 py-2 text-stone-700 font-mono truncate focus:outline-none"
                       />
                       <button
                         onClick={() => { navigator.clipboard.writeText(terminalUrl); setTokenCopied(true); setTimeout(() => setTokenCopied(false), 2000); }}
@@ -5122,10 +5132,10 @@ function AdminPageContent() {
 
           {/* ── TƏNZİMLƏMƏLƏR ──────────────────────────────────────────── */}
           {tab === 'settings' && (
-            <div className="flex gap-0.5 bg-stone-100 rounded-lg p-0.5 w-fit mb-4">
+            <div className="flex gap-0.5 bg-stone-100 rounded-lg p-0.5 w-fit max-w-full overflow-x-auto mb-4">
               {(isShop ? ['brendinq', 'girişlər'] as const : ['növlər', 'xidmət', 'brendinq', 'girişlər'] as const).map(s => (
                 <button key={s} onClick={() => router.replace(s === 'girişlər' ? '/admin?tab=settings&sub=girisler' : s === 'xidmət' ? '/admin?tab=settings&sub=xidmet' : s === 'brendinq' ? '/admin?tab=settings&sub=brendinq' : '/admin?tab=settings')}
-                  className={`px-4 py-1.5 rounded-md text-sm font-semibold transition-colors ${settingsSub === s ? 'bg-white shadow-sm text-stone-800' : 'text-stone-600 hover:text-stone-800'}`}>
+                  className={`shrink-0 whitespace-nowrap px-4 py-1.5 rounded-md text-sm font-semibold transition-colors ${settingsSub === s ? 'bg-white shadow-sm text-stone-800' : 'text-stone-600 hover:text-stone-800'}`}>
                   {s === 'növlər' ? 'Sifariş növləri' : s === 'xidmət' ? 'Xidmət haqqı' : s === 'brendinq' ? 'Brendinq' : 'Girişlər'}
                 </button>
               ))}
