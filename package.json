@@ -24,6 +24,7 @@
     "desktop:till": "node scripts/build-desktop.mjs",
     "android:till": "node scripts/build-desktop.mjs --android",
     "tunnel": "node scripts/tunnel.mjs",
+    "screens": "node scripts/screens.mjs",
     "desktop": "npm run desktop:compile && node scripts/run-electron.mjs",
     "desktop:preview": "npm run desktop:compile && node scripts/run-electron.mjs --url=https://restoran-app-git-developmen-f968e3-abdulla-bashiroglus-projects.vercel.app",
     "desktop:winusb": "node scripts/build-winusb.mjs",

@@ -19,8 +19,13 @@ describe('admin lists show the time on phones too', () => {
     expect(admin).toContain('<span className="md:hidden">{formatTime(order.createdAt, bizSettings.timezone)} · </span>');
   });
 
-  it('an opened order says when it opened and closed on phones', () => {
-    expect(admin).toMatch(/className="md:hidden pt-3 text-xs text-stone-500">\s*Açıldı: \{formatDayMonthTime\(order\.createdAt/);
-    expect(admin).toContain('`Bağlandı: ${formatTime(closedAt, bizSettings.timezone)}`');
+  it('only the time is added on phones: no Açıldı / Bağlandı line', () => {
+    expect(admin).not.toContain('Açıldı:');
+  });
+
+  it('the status column holds only the status pill', () => {
+    // A phone-only line once landed inside this cell and broke every row.
+    const cell = admin.slice(admin.indexOf('{isShop && paidHow(order)'), admin.indexOf('<span className="text-right tabular-nums">', admin.indexOf('{isShop && paidHow(order)')));
+    expect(cell).not.toContain('<p ');
   });
 });

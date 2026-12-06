@@ -4142,12 +4142,6 @@ function AdminPageContent() {
                           {isShop && paidHow(order)
                             ? <span className={`inline-block text-xs px-2.5 py-0.5 rounded-full font-medium whitespace-nowrap ${paidHow(order) === 'Kuryerdə' ? 'bg-amber-50 text-amber-800' : 'bg-stone-100 text-stone-700'}`}>{paidHow(order)}</span>
                             : <span className={`inline-block text-xs px-2.5 py-0.5 rounded-full font-medium whitespace-nowrap ${STATUS_COLORS[order.status]}`}>{STATUS_LABELS[order.status]}</span>}
-                          {/* Phones have no Vaxt column: open and close times here,
-                              as on the seller page. */}
-                          <p className="md:hidden pt-3 text-xs text-stone-500">
-                            Açıldı: {formatDayMonthTime(order.createdAt, bizSettings.timezone)}
-                            {!isShop && <>{' · '}{closedAt ? `Bağlandı: ${formatTime(closedAt, bizSettings.timezone)}` : 'açıqdır'}</>}
-                          </p>
                         </span>
                         <span className="text-right tabular-nums">
                           <span className="block text-sm font-semibold text-stone-900">{orderTotal(order).toFixed(2)} ₼</span>
