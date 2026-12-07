@@ -500,8 +500,8 @@ export async function printKitchenNow(t: KitchenTicket): Promise<OrderItem[]> {
   }
   if (stations.length === 0) return t.items;
 
-  // Same split as the trigger: a dish with no station of its own goes to the
-  // first one, and a set's parts each go to their own (prepLines).
+  // Same split as the trigger: a dish with no sex prints nowhere, and a set's
+  // parts each go to their own (prepLines).
   const menuById = new Map(t.menu.map(m => [String(m.id), m]));
   const groups = new Map<string, { i: number; line: OrderItem }[]>();
   t.items.forEach((oi, i) => {

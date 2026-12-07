@@ -154,10 +154,10 @@ describe('every screen uses the one rule', () => {
 vi.mock('@/lib/supabase', () => ({ supabase: {} }));
 vi.mock('@/lib/station-ticket', () => ({ buildStationTicketRaster: async () => new Uint8Array([9]) }));
 
-const MENU = [{ id: 'm1', name: 'Kabab', price: 5 }];
+const MENU = [{ id: 'm1', name: 'Kabab', price: 5, stationId: 's1' }];
 const ITEMS = [{ id: 'l1', menuItem: MENU[0], quantity: 1 }];
 
-async function printNow(stations: object[], printerWorks: boolean) {
+async function printNow(stations: object[], printerWorks: boolean, menu: object[] = MENU) {
   vi.stubGlobal('window', {
     posNative: {
       isDesktop: true,
@@ -169,7 +169,7 @@ async function printNow(stations: object[], printerWorks: boolean) {
   const onMissed = vi.fn();
   await printKitchenNow({
     companyId: 'c1', kind: 'new', orderNumber: 1, table: null, courier: null, waiter: null, note: null,
-    items: ITEMS as never, menu: MENU as never, tableName: () => '', onMissed,
+    items: ITEMS as never, menu: menu as never, tableName: () => '', onMissed,
   });
   return onMissed;
 }
@@ -193,5 +193,11 @@ describe("the till's own kitchen print", () => {
 
   it('says nothing for a sex with no printer — a place that does not use one', async () => {
     expect(await printNow([{ ...kitchen, printerIp: null }], false)).not.toHaveBeenCalled();
+  });
+
+  // 2026-12-07: a dish with no sex went to the first sex, and "Sexə çıxmadı"
+  // showed for it whenever that printer was off.
+  it('says nothing for a dish with no sex, even with the first sex\'s printer off', async () => {
+    expect(await printNow([kitchen], false, [{ ...MENU[0], stationId: null }])).not.toHaveBeenCalled();
   });
 });

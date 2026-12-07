@@ -42,9 +42,28 @@ describe('a set at the sexes', () => {
     expect(new Set(lines.map(l => l.item.id)).size).toBe(2);
   });
 
-  it('leaves a dish as it was, and a dish with no sex goes to the first', () => {
+  // 2026-12-07: a dish with no sex went to the first sex, so its ticket failed
+  // whenever that printer was off and the seller saw "Sexə çıxmadı" for it.
+  it('leaves a dish as it was, and a dish with no sex goes nowhere', () => {
     expect(stationsForItem(line('fanta', 1), byId, stations)).toEqual(['bar']);
-    expect(stationsForItem(line('su', 1), byId, stations)).toEqual(['kitchen']);
+    expect(stationsForItem(line('su', 1), byId, stations)).toEqual([]);
+    expect(prepLines(line('su', 1), byId, stations)).toEqual([]);
+  });
+
+  it('leaves out a set part with no sex, and keeps the rest', () => {
+    const m = menuIndex([...menu, { id: 'set3', name: 'Set 3', price: 3, category: 'X', stationId: 'kitchen', kind: 'set',
+      setItems: [{ id: 'su', qty: 1 }, { id: 'fanta', qty: 1 }] } as MenuItem]);
+    const l = { id: 'row-set3', menuItem: m.get('set3')!, quantity: 1 } as OrderItem;
+    expect(prepLines(l, m, stations).map(x => [x.stationId, x.item.menuItem.name])).toEqual([['bar', 'Fanta']]);
+  });
+
+  it('the server ticket makes no line for a dish with no sex', () => {
+    const sql = readFileSync('supabase/migrations/20261123_no_sex_no_ticket.sql', 'utf8');
+    const fn = sql.split('function public.prep_lines(')[1];
+    expect(fn).not.toMatch(/coalesce\(pm\.station_id, \(select id from first_station\)\)/);
+    expect(fn).not.toMatch(/coalesce\(\(select mi\.station_id from mi\), \(select id from first_station\)\)/);
+    expect(fn).toMatch(/where own\.station_id is not null/);
+    expect(sql).toMatch(/revoke execute on function public\.prep_lines\([^)]*\) from public, anon, authenticated/);
   });
 
   it('goes whole to its own sex when nothing inside is left', () => {

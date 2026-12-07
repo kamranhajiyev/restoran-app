@@ -164,6 +164,11 @@ till (logged in, link only, exe, phone)?**
 Natiq, 2026-12-01: printer off, three orders sent, and the red "Sexə çıxmadı" never showed; it waited for five tries and needed a login.
 Guard: `lib/print-failed`, `tests/print-failed.test.ts`, `tests-db/printing.test.ts`
 
+**When a setting is left empty, does the code do nothing, or quietly pick a
+default the owner never chose?**
+2026-12-07: a dish with no sex went to the first sex, so "Sexə çıxmadı" showed for it whenever that printer was off.
+Guard: `tests/set-stations.test.ts` ("a dish with no sex goes nowhere"), `tests/print-failed.test.ts`
+
 **Does this hold a device, file or port that another program on the same PC
 also needs? Take it for the job and let go after.**
 Ani Coffeeshop, 2026-11-18: the till open in Chrome held the USB printer, so the exe could not print.

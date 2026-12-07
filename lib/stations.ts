@@ -2,19 +2,18 @@ import { MenuItem, Order, OrderItem, Station } from '@/types';
 
 // Which sex prepares a given item.
 //
-// This mirrors public.resolve_station_id() and the coalesce(...) the print_jobs
-// triggers apply nine times over: an item with no sex of its own goes to the
-// company's FIRST sex, never nowhere. The prep screen and the printed ticket must
-// name the same sex for the same dish, or a cook reads one thing and the paper says
-// another — so the rule is written once here and once in SQL, and nowhere else.
-//
-// `stations` must already be in the DB's order (position, created_at); fetchStations
-// guarantees it.
+// This mirrors public.prep_lines() (20261123_no_sex_no_ticket.sql): an item with
+// no sex of its own goes nowhere — no ticket, no prep screen. It used to go to the
+// company's first sex, so a dish nobody meant to print raised "Sexə çıxmadı"
+// whenever that sex's printer was off (2026-12-07). The prep screen and the
+// printed ticket must name the same sex for the same dish, so the rule is written
+// once here and once in SQL, and nowhere else.
 export function resolveStationId(
   itemStationId: string | null | undefined,
-  stations: Station[],
+  // Kept so every caller passes the company's sexes, as the SQL rule does.
+  _stations: Station[],
 ): string | null {
-  return itemStationId ?? stations[0]?.id ?? null;
+  return itemStationId ?? null;
 }
 
 // The sex an order line belongs to.
