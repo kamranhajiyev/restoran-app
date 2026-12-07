@@ -8,7 +8,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { STUCK_AFTER_MS, isUnprinted, keepDismissed, loadDismissed, printWarnings, retryUnprinted, saveDismissed, unprintedOrders } from '@/lib/print-failed';
+import { MISSED_GRACE_MS, STUCK_AFTER_MS, dueMissed, isUnprinted, keepDismissed, loadDismissed, printWarnings, retryUnprinted, saveDismissed, settleMissed, unprintedOrders } from '@/lib/print-failed';
 
 type Call = { op: 'select' | 'update'; columns?: string; values?: unknown; filters: [string, string, unknown][] };
 
@@ -84,6 +84,15 @@ describe('a kitchen ticket counts as not come out', () => {
     expect(before - cut).toBeLessThan(STUCK_AFTER_MS + 5_000);
   });
 
+  it('also names the orders this till could not print, however young, and takes only ids', async () => {
+    const { db, calls } = fakeDb([]);
+    const id = '11111111-2222-3333-4444-555555555555';
+    await unprintedOrders(db, 'c1', [id, 'x),status.eq.printed', 7]);
+    const or = calls[0].filters.find(f => f[0] === 'or')![2] as string;
+    expect(or).toMatch(new RegExp(`,order_id\\.in\\.\\(${id}\\)$`));
+    expect(or).not.toMatch(/status\.eq\.printed/);
+  });
+
   it('only for a sex that has a printer', async () => {
     const { db, calls } = fakeDb([]);
     await unprintedOrders(db, 'c1');
@@ -123,6 +132,28 @@ describe('the pop-up across the top of the seller page', () => {
 
   // 2026-12-07: after "Bağla", the warning came back at every start of the
   // program, even for an order already paid.
+  // Natiq, 2026-12-07: the till's own try at a slow USB printer failed, the
+  // warning came at once, and the queue printed the ticket a moment later.
+  it('a miss at this till waits, then shows only if the server says it is still unprinted', () => {
+    const now = Date.now();
+    const missed = new Map([['young', now - 2_000], ['old', now - MISSED_GRACE_MS]]);
+    expect(dueMissed(missed, now)).toEqual(['old']);
+    // The server answered: "old" is settled either way (printed: gone; not: in its answer).
+    const answered = settleMissed(missed, new Set(), ['old'], true);
+    expect([...answered.missed.keys()]).toEqual(['young']);
+    expect([...answered.shown]).toEqual([]);
+    // No answer (offline): a real miss is shown from here.
+    expect([...settleMissed(missed, new Set(), ['old'], false).shown]).toEqual(['old']);
+  });
+
+  it('the page does not show a miss at once, and asks the server after the wait', () => {
+    const page = readFileSync('app/seller/page.tsx', 'utf8');
+    expect(page).toMatch(/new Set\(\[\.\.\.serverFailed, \.\.\.missedShown\]\)/);
+    expect(page).toMatch(/setTimeout\(\(\) => refreshRef\.current\(\), MISSED_GRACE_MS/);
+    expect(page).toMatch(/settleMissed\(missedHere\.current, prev, due, ids !== null\)/);
+    expect(readFileSync('app/api/print-failures/route.ts', 'utf8')).toMatch(/unprintedOrders\(createServerClient\(\), companyId, Array\.isArray\(also\) \? also : \[\]\)/);
+  });
+
   it('leaves out a paid or cancelled order', () => {
     const closed = [{ id: 'p', status: 'ödənilib' }, { id: 'c', status: 'ləğv edildi' }, { id: 'o', status: 'gözləyir' }] as const;
     expect(printWarnings(new Set(['p', 'c', 'o']), closed, new Set()).map(o => o.id)).toEqual(['o']);
@@ -169,7 +200,7 @@ describe('every screen uses the one rule', () => {
 
   it('a till with only its terminal link asks too, and keeps asking on a timer', () => {
     const page = readFileSync('app/seller/page.tsx', 'utf8');
-    expect(page).toMatch(/fetchFailedPrintOrders\(printLink\.link\)/);
+    expect(page).toMatch(/fetchFailedPrintOrders\(printLink\.link, due\)/);
     expect(page).toMatch(/setInterval\(\(\) => \{\s*if \(document\.visibilityState === 'visible'\) refreshPrintFailed\(\)/);
     expect(page.match(/onMissed: \(\) => markPrintMissed\(/g)).toHaveLength(2);
   });

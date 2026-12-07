@@ -561,14 +561,14 @@ export type PrintLink = { companyId: string; token: string };
 // Orders with a kitchen ticket that has not come out (lib/print-failed.ts).
 // null when it could not be asked, so the caller keeps what it last knew
 // instead of wiping the warnings on a dropped connection.
-export async function fetchFailedPrintOrders(link?: PrintLink): Promise<string[] | null> {
+export async function fetchFailedPrintOrders(link?: PrintLink, also: string[] = []): Promise<string[] | null> {
   try {
     if (link) {
-      const res = await tillPost<{ ok: boolean; orderIds?: string[] }>('/api/print-failures', link);
+      const res = await tillPost<{ ok: boolean; orderIds?: string[] }>('/api/print-failures', { ...link, also });
       return res.ok ? res.orderIds ?? [] : null;
     }
     if (!_companyId) return null;
-    return await unprintedOrders(supabase, _companyId);
+    return await unprintedOrders(supabase, _companyId, also);
   } catch {
     return null;
   }

@@ -45,19 +45,54 @@ const tried = (now: number) =>
 // whole print history every few seconds, a history that only grows.
 export const SHOWN_FOR_MS = 3 * 24 * 60 * 60_000;
 
-/** Ids of orders with an unprinted ticket, or null when the read failed. */
-export async function unprintedOrders(db: SupabaseClient, companyId: string): Promise<string[] | null> {
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Ids of orders with an unprinted ticket, or null when the read failed.
+ * `also`: orders this till could not print itself (see settleMissed). They are
+ * named while any ticket of theirs is unprinted, however young: the queue may
+ * not have tried it yet.
+ */
+export async function unprintedOrders(db: SupabaseClient, companyId: string, also: readonly unknown[] = []): Promise<string[] | null> {
   const now = Date.now();
+  // From a request body: only ids, and a few, go into the filter.
+  const asked = also.filter((x): x is string => typeof x === 'string' && UUID.test(x)).slice(0, 50);
   const { data, error } = await db.from('print_jobs')
     .select('order_id, stations!inner(printer_ip)')
     .eq('company_id', companyId)
     .neq('status', 'printed')
-    .or(tried(now))
+    .or(asked.length ? `${tried(now)},order_id.in.(${asked.join(',')})` : tried(now))
     .not('stations.printer_ip', 'is', null)
     .neq('stations.printer_ip', '')
     .gte('created_at', new Date(now - SHOWN_FOR_MS).toISOString());
   if (error || !data) return null;
   return [...new Set(data.map(r => r.order_id as string))];
+}
+
+// When this till's own quick print fails, the queue usually prints the ticket
+// a few seconds later. Warning at once showed "Sexə çıxmadı" for a ticket that
+// came out (Natiq, 2026-12-07: a slow USB printer, gone 10 s later). So a miss
+// here waits this long, then the server is asked about that order.
+export const MISSED_GRACE_MS = 15_000;
+
+/** Orders this till failed to print itself that have waited long enough to ask about. */
+export function dueMissed(missed: ReadonlyMap<string, number>, now = Date.now()): string[] {
+  return [...missed].filter(([, at]) => now - at >= MISSED_GRACE_MS).map(([id]) => id);
+}
+
+/**
+ * After asking the server about `due`. An answer settles them: one still
+ * unprinted is in the answer (and so in the warning), one printed is dropped.
+ * No answer (offline): they are shown, a real miss must not stay silent.
+ */
+export function settleMissed(
+  missed: ReadonlyMap<string, number>, shown: ReadonlySet<string>, due: readonly string[], answered: boolean,
+): { missed: Map<string, number>; shown: Set<string> } {
+  if (!answered) return { missed: new Map(missed), shown: new Set([...shown, ...due]) };
+  return {
+    missed: new Map([...missed].filter(([id]) => !due.includes(id))),
+    shown: new Set([...shown].filter(id => !due.includes(id))),
+  };
 }
 
 /**

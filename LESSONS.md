@@ -169,6 +169,11 @@ stop once the thing it warns about is over (paid, cancelled)?**
 2026-12-07: after x, "Sexə çıxmadı" came back at every start of the program, even for a paid order.
 Guard: `loadDismissed`, `tests/print-failed.test.ts` ("leaves out a paid or cancelled order")
 
+**When a quick first try fails but a slower backup still runs, does the
+warning wait for the backup's answer?**
+Natiq, 2026-12-07: the till's own print at a slow USB printer failed, "Sexə çıxmadı" showed, and the queue printed the ticket a moment later.
+Guard: `settleMissed`, `tests/print-failed.test.ts` ("a miss at this till waits")
+
 **When a setting is left empty, does the code do nothing, or quietly pick a
 default the owner never chose?**
 2026-12-07: a dish with no sex went to the first sex, so "Sexə çıxmadı" showed for it whenever that printer was off.

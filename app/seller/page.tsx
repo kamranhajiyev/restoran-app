@@ -55,7 +55,7 @@ import { setCartLineNote } from '@/lib/item-note';
 import { addAgainLine, submitButton, takeBackOne } from '@/lib/add-again';
 import { OrderRow, ORDER_GRID } from '@/components/seller/OrderRow';
 import { PrintMissedBanner } from '@/components/seller/PrintMissedBanner';
-import { keepDismissed, loadDismissed, printWarnings, saveDismissed } from '@/lib/print-failed';
+import { MISSED_GRACE_MS, dueMissed, keepDismissed, loadDismissed, printWarnings, saveDismissed, settleMissed } from '@/lib/print-failed';
 import SplitBill from '@/components/seller/SplitBill';
 import { splitRequest, type SplitPart } from '@/lib/split-bill';
 import { PrintKitchenToggle } from '@/components/seller/PrintKitchenToggle';
@@ -1461,10 +1461,13 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
   // switched the printer off and sent three orders saw no warning at all
   // (Natiq, 2026-12-01).
   const [serverFailed, setServerFailed] = useState<Set<string>>(new Set());
-  // Orders whose ticket this till just failed to print itself (printKitchenNow),
-  // shown at once, until the server's answer takes over or 30 s pass.
-  const [missedHere, setMissedHere] = useState<Map<string, number>>(new Map());
-  const printFailed = useMemo(() => new Set([...serverFailed, ...missedHere.keys()]), [serverFailed, missedHere]);
+  // Orders whose ticket this till just failed to print itself (printKitchenNow).
+  // Not shown at once: the queue usually prints it seconds later. After
+  // MISSED_GRACE_MS the server is asked about them (lib/print-failed.ts
+  // settleMissed); only with no answer at all are they shown from here.
+  const missedHere = useRef<Map<string, number>>(new Map());
+  const [missedShown, setMissedShown] = useState<Set<string>>(new Set());
+  const printFailed = useMemo(() => new Set([...serverFailed, ...missedShown]), [serverFailed, missedShown]);
   // The pop-up across the top, on every screen (components/seller/PrintMissedBanner).
   // "Bağla" hides it until a ticket of that order fails again, and is kept on
   // the device: closing the program brought it back (2026-12-07).
@@ -1485,8 +1488,10 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
     if (printChecked) saveDismissed(printCompanyId, window.localStorage, printDismissed);
   }, [printDismissed, printChecked, printCompanyId]);
   const printWarned = useMemo(() => printWarnings(printFailed, orders, printDismissed), [printFailed, orders, printDismissed]);
+  const refreshRef = useRef<() => void>(() => {});
   const markPrintMissed = useCallback((orderId: string) => {
-    setMissedHere(prev => new Map(prev).set(orderId, Date.now()));
+    missedHere.current = new Map(missedHere.current).set(orderId, Date.now());
+    setTimeout(() => refreshRef.current(), MISSED_GRACE_MS + 500);
   }, []);
 
   // print_jobs is behind RLS: a till signed in asks under its session, one with
@@ -1501,16 +1506,20 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
   }, [overrideCompanyId, overrideToken]);
 
   const refreshPrintFailed = useCallback(async () => {
-    if (!printLink) return;
-    const ids = await fetchFailedPrintOrders(printLink.link);
+    const due = dueMissed(missedHere.current);
+    const ids = printLink ? await fetchFailedPrintOrders(printLink.link, due) : null;
+    if (due.length > 0) {
+      setMissedShown(prev => {
+        const next = settleMissed(missedHere.current, prev, due, ids !== null);
+        missedHere.current = next.missed;
+        return next.shown;
+      });
+    }
     if (!ids) return;   // could not ask: keep what is shown
     setServerFailed(new Set(ids));
     setPrintChecked(true);
-    setMissedHere(prev => {
-      const next = new Map([...prev].filter(([id, at]) => !ids.includes(id) && Date.now() - at < 30_000));
-      return next.size === prev.size ? prev : next;
-    });
   }, [printLink]);
+  useEffect(() => { refreshRef.current = () => { void refreshPrintFailed(); }; }, [refreshPrintFailed]);
 
   useEffect(() => { refreshPrintFailed(); }, [refreshPrintFailed, orders]);
   useEffect(() => {
@@ -1524,7 +1533,8 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
     const err = await retryPrintJobs(orderId, printLink?.link);
     if (err) { showAlert('Yenidən çap alınmadı: ' + err); return; }
     setServerFailed(prev => { const next = new Set(prev); next.delete(orderId); return next; });
-    setMissedHere(prev => { const next = new Map(prev); next.delete(orderId); return next; });
+    missedHere.current = new Map([...missedHere.current].filter(([id]) => id !== orderId));
+    setMissedShown(prev => { const next = new Set(prev); next.delete(orderId); return next; });
     // A requeued ticket sends no signal (only new ones do), so a till that
     // prints would wait for its slow poll. This one asks at once.
     if (collectsTickets()) void drainPrintQueue();
