@@ -55,7 +55,7 @@ import { setCartLineNote } from '@/lib/item-note';
 import { addAgainLine, submitButton, takeBackOne } from '@/lib/add-again';
 import { OrderRow, ORDER_GRID } from '@/components/seller/OrderRow';
 import { PrintMissedBanner } from '@/components/seller/PrintMissedBanner';
-import { keepDismissed, printWarnings } from '@/lib/print-failed';
+import { keepDismissed, loadDismissed, printWarnings, saveDismissed } from '@/lib/print-failed';
 import SplitBill from '@/components/seller/SplitBill';
 import { splitRequest, type SplitPart } from '@/lib/split-bill';
 import { PrintKitchenToggle } from '@/components/seller/PrintKitchenToggle';
@@ -1466,11 +1466,24 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
   const [missedHere, setMissedHere] = useState<Map<string, number>>(new Map());
   const printFailed = useMemo(() => new Set([...serverFailed, ...missedHere.keys()]), [serverFailed, missedHere]);
   // The pop-up across the top, on every screen (components/seller/PrintMissedBanner).
-  // "Bağla" hides it until a ticket of that order fails again.
+  // "Bağla" hides it until a ticket of that order fails again, and is kept on
+  // the device: closing the program brought it back (2026-12-07).
+  const printCompanyId = getSession()?.companyId ?? overrideCompanyId ?? null;
   const [printDismissed, setPrintDismissed] = useState<Set<string>>(new Set());
+  // Until the server has answered once, the failed list is empty and would
+  // throw every saved "Bağla" away.
+  const [printChecked, setPrintChecked] = useState(false);
   useEffect(() => {
+    setPrintChecked(false);
+    setPrintDismissed(loadDismissed(printCompanyId, typeof window === 'undefined' ? undefined : window.localStorage));
+  }, [printCompanyId]);
+  useEffect(() => {
+    if (!printChecked) return;
     setPrintDismissed(prev => { const next = keepDismissed(prev, printFailed); return next.size === prev.size ? prev : next; });
-  }, [printFailed]);
+  }, [printFailed, printChecked]);
+  useEffect(() => {
+    if (printChecked) saveDismissed(printCompanyId, window.localStorage, printDismissed);
+  }, [printDismissed, printChecked, printCompanyId]);
   const printWarned = useMemo(() => printWarnings(printFailed, orders, printDismissed), [printFailed, orders, printDismissed]);
   const markPrintMissed = useCallback((orderId: string) => {
     setMissedHere(prev => new Map(prev).set(orderId, Date.now()));
@@ -1492,6 +1505,7 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
     const ids = await fetchFailedPrintOrders(printLink.link);
     if (!ids) return;   // could not ask: keep what is shown
     setServerFailed(new Set(ids));
+    setPrintChecked(true);
     setMissedHere(prev => {
       const next = new Map([...prev].filter(([id, at]) => !ids.includes(id) && Date.now() - at < 30_000));
       return next.size === prev.size ? prev : next;

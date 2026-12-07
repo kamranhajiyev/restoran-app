@@ -12,6 +12,7 @@
 // app/api/retry-print-jobs, server key).
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { isOrderOpen, type OrderStatus } from '@/types';
 
 // A ticket nobody even tried also counts once it has waited this long: a
 // "USB" sex whose printer is unplugged everywhere, or a network printer with no
@@ -79,16 +80,39 @@ export async function retryUnprinted(db: SupabaseClient, companyId: string, orde
 
 /**
  * The orders the pop-up across the top of the seller page names: unprinted,
- * shown on the page, and not closed with "Bağla" since this failure began.
+ * still open, shown on the page, and not closed with "Bağla" since this failure
+ * began. A paid or cancelled order needs nothing from the kitchen any more
+ * (2026-12-07: a paid order's warning came back at every start).
  * The badge in the order list stays either way; only the pop-up goes.
  */
-export function printWarnings<O extends { id: string }>(
+export function printWarnings<O extends { id: string; status: OrderStatus }>(
   failed: ReadonlySet<string>, orders: readonly O[], dismissed: ReadonlySet<string>,
 ): O[] {
-  return orders.filter(o => failed.has(o.id) && !dismissed.has(o.id));
+  return orders.filter(o => failed.has(o.id) && !dismissed.has(o.id) && isOrderOpen(o));
 }
 
 /** "Bağla" lasts only while the ticket stays unprinted: a new failure shows again. */
 export function keepDismissed(dismissed: ReadonlySet<string>, failed: ReadonlySet<string>): Set<string> {
   return new Set([...dismissed].filter(id => failed.has(id)));
+}
+
+// "Bağla" is kept on the device, per restaurant, so closing the program does
+// not bring the same warning back (2026-12-07). It holds only orders still
+// unprinted (keepDismissed), so it stays a handful of ids.
+type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem'>;
+const dismissedKey = (companyId: string) => `printDismissed:${companyId}`;
+
+export function loadDismissed(companyId: string | null | undefined, store: Storage | undefined): Set<string> {
+  if (!companyId || !store) return new Set();
+  try {
+    const ids = JSON.parse(store.getItem(dismissedKey(companyId)) ?? '[]');
+    return new Set(Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function saveDismissed(companyId: string | null | undefined, store: Storage | undefined, ids: ReadonlySet<string>): void {
+  if (!companyId || !store) return;
+  try { store.setItem(dismissedKey(companyId), JSON.stringify([...ids])); } catch { /* full or blocked: only the pop-up returns */ }
 }

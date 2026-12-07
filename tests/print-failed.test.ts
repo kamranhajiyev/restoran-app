@@ -8,7 +8,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { STUCK_AFTER_MS, isUnprinted, keepDismissed, printWarnings, retryUnprinted, unprintedOrders } from '@/lib/print-failed';
+import { STUCK_AFTER_MS, isUnprinted, keepDismissed, loadDismissed, printWarnings, retryUnprinted, saveDismissed, unprintedOrders } from '@/lib/print-failed';
 
 type Call = { op: 'select' | 'update'; columns?: string; values?: unknown; filters: [string, string, unknown][] };
 
@@ -115,10 +115,35 @@ describe('a kitchen ticket counts as not come out', () => {
 });
 
 describe('the pop-up across the top of the seller page', () => {
-  const orders = [{ id: 'o1' }, { id: 'o2' }, { id: 'o3' }];
+  const orders = [{ id: 'o1', status: 'gözləyir' }, { id: 'o2', status: 'gözləyir' }, { id: 'o3', status: 'gözləyir' }] as const;
 
   it('names every unprinted order shown on the page, not ones closed with "Bağla"', () => {
-    expect(printWarnings(new Set(['o1', 'o3', 'gone']), orders, new Set(['o3']))).toEqual([{ id: 'o1' }]);
+    expect(printWarnings(new Set(['o1', 'o3', 'gone']), orders, new Set(['o3']))).toEqual([{ id: 'o1', status: 'gözləyir' }]);
+  });
+
+  // 2026-12-07: after "Bağla", the warning came back at every start of the
+  // program, even for an order already paid.
+  it('leaves out a paid or cancelled order', () => {
+    const closed = [{ id: 'p', status: 'ödənilib' }, { id: 'c', status: 'ləğv edildi' }, { id: 'o', status: 'gözləyir' }] as const;
+    expect(printWarnings(new Set(['p', 'c', 'o']), closed, new Set()).map(o => o.id)).toEqual(['o']);
+  });
+
+  it('"Bağla" survives closing and opening the program, per restaurant', () => {
+    const mem = new Map<string, string>();
+    const store = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) };
+    saveDismissed('c1', store, new Set(['o1']));
+    expect([...loadDismissed('c1', store)]).toEqual(['o1']);
+    expect([...loadDismissed('c2', store)]).toEqual([]);
+    mem.set('printDismissed:c1', 'not json');
+    expect([...loadDismissed('c1', store)]).toEqual([]);
+  });
+
+  it('the page keeps saved "Bağla" until the server has answered, then saves it', () => {
+    const page = readFileSync('app/seller/page.tsx', 'utf8');
+    expect(page).toMatch(/loadDismissed\(printCompanyId/);
+    expect(page).toMatch(/if \(!printChecked\) return;\s*setPrintDismissed\(prev => \{ const next = keepDismissed/);
+    expect(page).toMatch(/if \(printChecked\) saveDismissed\(printCompanyId, window\.localStorage, printDismissed\)/);
+    expect(page).toMatch(/setServerFailed\(new Set\(ids\)\);\s*setPrintChecked\(true\)/);
   });
 
   it('"Bağla" lasts only while the ticket stays unprinted, so the next failure shows again', () => {

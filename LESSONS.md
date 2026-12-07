@@ -164,6 +164,11 @@ till (logged in, link only, exe, phone)?**
 Natiq, 2026-12-01: printer off, three orders sent, and the red "Sexə çıxmadı" never showed; it waited for five tries and needed a login.
 Guard: `lib/print-failed`, `tests/print-failed.test.ts`, `tests-db/printing.test.ts`
 
+**Does a warning the person closed stay closed after a restart, and does it
+stop once the thing it warns about is over (paid, cancelled)?**
+2026-12-07: after x, "Sexə çıxmadı" came back at every start of the program, even for a paid order.
+Guard: `loadDismissed`, `tests/print-failed.test.ts` ("leaves out a paid or cancelled order")
+
 **When a setting is left empty, does the code do nothing, or quietly pick a
 default the owner never chose?**
 2026-12-07: a dish with no sex went to the first sex, so "Sexə çıxmadı" showed for it whenever that printer was off.
