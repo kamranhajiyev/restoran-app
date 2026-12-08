@@ -595,6 +595,20 @@ five-minute sweep. The same request now also asks which of its open orders were
 closed (closedIds on /api/public-orders) and closes them here, except orders
 with writes not yet sent. No extra request.
 
+**When something fails, is the person told within seconds, on every kind of
+till (logged in, link only, exe, phone)?**
+Natiq, 2026-12-01: he switched the kitchen printer off and sent two or three
+orders; the red "Sexə çıxmadı — printer cavab vermir" never appeared, on LAN or
+USB. Three things stacked up. The till's own print failed after 1.5 s and said
+nothing, handing the ticket to the queue. The queue marked it "failed" only after
+five tries, a minute or more. And the seller page looked for failed tickets only
+when the order list changed, and only under a login, so a till opened with just
+its terminal link never looked at all. Now one failed try counts
+(lib/print-failed.ts), the till's own failed print marks the order at once
+(printKitchenNow onMissed), the page asks every 8 s, and a link-only till asks
+through /api/print-failures (and requeues through /api/retry-print-jobs). A sex
+with no printer IP is never tried, so it never warns.
+
 ## Kitabçı, 2026-12-01: the exe broke an office printer
 
 A bookshop that also prints for students installed the exe. One of their two
@@ -606,3 +620,16 @@ Epson, Pantum, Lexmark, Konica, OKI and Sharp were not on that list, so after
 (lib/usb-receipt-printer.ts). Printers already on WinUSB can still be opened, so
 tills already printing keep working. To fix a broken one: Device Manager →
 uninstall the device with "delete the driver", replug, reinstall its driver.
+
+
+## Xan İzqara 2, 2026-12-06: shift Məxaric missing from Maliyyə's expenses
+
+A shift spent 260 ₼ from the drawer (Məxaric) and the owner typed 26 ₼ of
+expenses in Maliyyə. Maliyyə's Xərc said 26 ₼. The shift's cash line was
+counted minus opening, which already had the 260 taken off, so the money
+was right but no expense total showed it. Now, when a shift closes, its Məxaric
+(not inkassasiya, not Qaytarma) is one expense line "Növbə · məxaric", and the
+cash line adds it back, so the account still drops once (lib/finance.ts
+shiftEntries). Typed Maliyyə lines can now be corrected as well as deleted
+(20261122_finance_edit.sql writes each change on the line), and Statistika
+shows Xərc from the same sum (expenseBetween).

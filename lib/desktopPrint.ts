@@ -27,6 +27,7 @@ import { isUsbPrinter } from './station-printer';
 import { isWebUSBAvailable, ownsUsbTickets, printRawToUsb, usbPrinterReady } from './printer';
 import { claimPending } from './print-claim';
 import { installAndroidBridge } from './android-bridge';
+import { stationIdsAt } from './printer-mac';
 import type { MenuItem, OrderItem, Station } from '@/types';
 
 // The Android app's printers become posNative here, before anything below asks.
@@ -126,9 +127,11 @@ export interface OutboxEntry {
 
 export interface PosNative {
   isDesktop: true;
-  print(ip: string, port: number, bytes: Uint8Array, timeoutMs?: number): Promise<void>;
+  print(ip: string, port: number, bytes: Uint8Array, timeoutMs?: number, avoid?: string[]): Promise<void>;
   /** Network printers answering on port 9100. Absent in installers before 0.3.7. */
   scanPrinters?(): Promise<string[]>;
+  /** A kitchen printer found at a new IP (electron/printer-find.ts). Absent in older installers. */
+  onPrinterMoved?(cb: (moved: { from: string; to: string }) => void): () => void;
   // A receipt printer on the Android device itself (android/…/LocalPrinters.java).
   // Android only, and absent in APKs built before it.
   usbPrinters?(): Promise<LocalPrinter[]>;
@@ -406,8 +409,11 @@ async function runJob(source: JobSource, job: ClaimedJob): Promise<void> {
 
   try {
     const known = await tables();
+    // The other sexes' printers: a search for this one, moved, must never
+    // settle on one of them (two printers behind one Wi-Fi extender share a MAC).
+    const others = [...(await stations()).values()].map(s => s.ip).filter((ip): ip is string => !!ip && ip !== station.ip);
     await printTo(native, station.ip, station.port,
-      await buildStationTicketRaster(job.payload, id => tableTitle(known.tables, id, undefined, known.halls)));
+      await buildStationTicketRaster(job.payload, id => tableTitle(known.tables, id, undefined, known.halls)), undefined, others);
   } catch (err) {
     const attempts = job.attempts + 1;
     const message = err instanceof Error ? err.message : String(err);
@@ -456,6 +462,11 @@ export interface KitchenTicket {
   items: OrderItem[];
   menu: MenuItem[];
   tableName: (id: number) => string;
+  /**
+   * A sex with a printer did not take its ticket. The queue still tries again,
+   * but the waiter is told now, not after the queue's tries (Natiq, 2026-12-01).
+   */
+  onMissed?: () => void;
 }
 
 /** The number this till's database will give the next order, or null off the desktop. */
@@ -489,8 +500,8 @@ export async function printKitchenNow(t: KitchenTicket): Promise<OrderItem[]> {
   }
   if (stations.length === 0) return t.items;
 
-  // Same split as the trigger: a dish with no station of its own goes to the
-  // first one, and a set's parts each go to their own (prepLines).
+  // Same split as the trigger: a dish with no sex prints nowhere, and a set's
+  // parts each go to their own (prepLines).
   const menuById = new Map(t.menu.map(m => [String(m.id), m]));
   const groups = new Map<string, { i: number; line: OrderItem }[]>();
   t.items.forEach((oi, i) => {
@@ -501,6 +512,7 @@ export async function printKitchenNow(t: KitchenTicket): Promise<OrderItem[]> {
   });
 
   const printed = new Map<number, Set<string>>();
+  let missed = false;
   const at = new Date().toISOString();
   // One at a time: two stations often share one printer, and two tickets on
   // the same socket at once come out as one unreadable slip.
@@ -529,8 +541,13 @@ export async function printKitchenNow(t: KitchenTicket): Promise<OrderItem[]> {
       for (const { i } of lines) printed.set(i, (printed.get(i) ?? new Set()).add(stationId));
     } catch (err) {
       console.error(`[print] till → ${station.name}: ${err instanceof Error ? err.message : String(err)}`);
+      // A "USB" sex on a device with no USB printer is not a missed ticket: the
+      // till with the printer takes it from the queue. Only a printer this
+      // machine should reach and could not is worth the red warning.
+      if (!isUsbPrinter(station.printerIp) || await usbPrinterReady()) missed = true;
     }
   }
+  if (missed) t.onMissed?.();
 
   // printedStationId alone is what a server from before printed_station_ids
   // reads, so a line that went to one sex still carries it.
@@ -604,10 +621,10 @@ export async function printNoteNow(t: NoteTicket): Promise<string[]> {
 }
 
 /** A sex's ticket to wherever its printer is: the network, or this till's USB printer. */
-function printTo(native: PosNative | undefined, ip: string, port: number, bytes: Uint8Array, timeoutMs?: number): Promise<void> {
+function printTo(native: PosNative | undefined, ip: string, port: number, bytes: Uint8Array, timeoutMs?: number, avoid?: string[]): Promise<void> {
   if (isUsbPrinter(ip)) return printRawToUsb(bytes);
   if (!native) return Promise.reject(new Error('no network printing in a browser'));
-  return native.print(ip, port, bytes, timeoutMs);
+  return native.print(ip, port, bytes, timeoutMs, avoid);
 }
 
 // A browser takes only what its own USB printer can print, and only while one
@@ -679,6 +696,10 @@ export function startKitchenPrinting(auth: PrintAuth, loginLost?: () => void): (
 
   void drainPrintQueue();
 
+  // The exe found a sex's printer at a new IP and printed there. Save it, so
+  // admin shows it and the other tills go straight to it.
+  const unmoved = window.posNative?.onPrinterMoved?.(m => void savePrinterMove(auth, m));
+
   // Realtime only reaches a signed-in till: print_jobs is behind RLS, and a
   // linked till's socket would sit there hearing nothing. It polls faster instead.
   const channel = auth.kind === 'session'
@@ -709,5 +730,23 @@ export function startKitchenPrinting(auth: PrintAuth, loginLost?: () => void): (
     clearInterval(timer);
     if (channel) void supabase.removeChannel(channel);
     unlisten?.();
+    unmoved?.();
   };
+}
+
+/** Every sex that printed at `from` now prints at `to`. */
+async function savePrinterMove(auth: PrintAuth, { from, to }: { from: string; to: string }): Promise<void> {
+  try {
+    if (auth.kind === 'session') {
+      await supabase.from('stations').update({ printer_ip: to })
+        .eq('company_id', auth.companyId).eq('printer_ip', from);
+    } else {
+      const rows = await fetchStationPrinters(auth.companyId);
+      for (const id of stationIdsAt(rows, from)) await saveStationPrinter(auth.companyId, auth.token, id, to);
+    }
+  } catch (e) {
+    // The exe keeps printing at the new address until it restarts anyway.
+    console.error('[print] saving the moved printer', e);
+  }
+  stationCache = null;
 }

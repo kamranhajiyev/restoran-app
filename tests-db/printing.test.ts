@@ -19,6 +19,8 @@ import { POST as addItems } from '@/app/api/add-order-items/route';
 import { POST as updateQty } from '@/app/api/update-order-item-qty/route';
 import { POST as claimJobs } from '@/app/api/claim-print-jobs/route';
 import { POST as reportJob } from '@/app/api/report-print-job/route';
+import { POST as printFailures } from '@/app/api/print-failures/route';
+import { POST as retryJobs } from '@/app/api/retry-print-jobs/route';
 import { admin, companyA, companyB, ownerB, sellerA } from './setup';
 
 const NOTE = 'Autotest çap';
@@ -65,6 +67,8 @@ beforeAll(async () => {
     company_id: companyB.id, name: 'Autotest kabab', price: 5, category: 'Autotest', position: 0, kind: 'product', station_id: stationId,
   }).select('id').single()).data!.id;
   if (!stationId || !kebabId) throw new Error('autotest-b station or dish missing');
+  // The red warning is only for a sex with a printer (lib/print-failed.ts).
+  await admin.from('stations').update({ printer_ip: 'usb' }).eq('id', stationId);
 
   const { data: old } = await admin.from('orders').select('id').eq('company_id', companyB.id).eq('note', NOTE);
   const oldIds = (old ?? []).map(o => o.id);
@@ -148,6 +152,61 @@ describe('kitchen tickets', () => {
     expect(await claim()).toEqual([]);
     const { data } = await admin.from('print_jobs').select('status, attempts, error').eq('id', job.id).single();
     expect(data).toEqual({ status: 'failed', attempts: 5, error: 'printer off' });
+  });
+
+  it('show on a till with only its link after one failed try, and come back with "Yenidən çap"', async () => {
+    const failures = async (token = tokenB, companyId = companyB.id) => send(printFailures, {}, token, companyId);
+    expect((await failures()).body.orderIds).toContain(orderId);
+    // Another restaurant's link sees nothing of ours, and cannot requeue it.
+    expect((await failures(tokenA, companyB.id)).status).toBe(403);
+    expect((await failures(tokenA, companyA.id)).body.orderIds ?? []).not.toContain(orderId);
+    expect((await send(retryJobs, { orderId }, tokenA, companyB.id)).status).toBe(403);
+
+    expect((await send(retryJobs, { orderId })).body).toEqual({ ok: true });
+    expect((await failures()).body.orderIds).not.toContain(orderId);
+    const [job] = await claim();
+    await send(reportJob, { id: job.id, outcome: { result: 'failed', attempts: 1, error: 'printer off', giveUp: false } });
+    expect((await failures()).body.orderIds).toContain(orderId);
+    const [again] = await claim();
+    await send(reportJob, { id: again.id, outcome: { result: 'printed' } });
+    expect((await failures()).body.orderIds).not.toContain(orderId);
+  });
+
+  // 2026-12-06: a USB sex unplugged everywhere, or a LAN printer with no exe
+  // open, never tries the ticket, so it never "failed" and nobody was warned.
+  it('show a ticket nobody could even try after 45 s, but never for a sex without a printer', async () => {
+    const failures = async () => (await send(printFailures, {})).body.orderIds as string[];
+    expect((await send(addItems, { orderId, items: [line(randomUUID(), 'Autotest kabab', kebabId, 1)] })).body.ok).toBe(true);
+    const job = (await jobsOfOrder()).find(j => j.status === 'pending' && j.attempts === 0)!;
+    expect(job).toBeDefined();
+    expect(await failures()).not.toContain(orderId);
+
+    const minuteAgo = new Date(Date.now() - 60_000).toISOString();
+    await admin.from('print_jobs').update({ created_at: minuteAgo }).eq('id', job.id);
+    expect(await failures()).toContain(orderId);
+
+    await admin.from('stations').update({ printer_ip: null }).eq('id', stationId);
+    try {
+      expect(await failures()).not.toContain(orderId);
+    } finally {
+      await admin.from('stations').update({ printer_ip: 'usb' }).eq('id', stationId);
+    }
+    const [taken] = await claim();
+    expect(taken?.id).toBe(job.id);
+    await send(reportJob, { id: taken.id, outcome: { result: 'printed' } });
+    expect(await failures()).not.toContain(orderId);
+  });
+
+  it('"Yenidən çap" prints a ticket over an hour old, which a till no longer takes by itself', async () => {
+    expect((await send(addItems, { orderId, items: [line(randomUUID(), 'Autotest kabab', kebabId, 1)] })).body.ok).toBe(true);
+    const [job] = await claim();
+    const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60_000).toISOString();
+    await admin.from('print_jobs').update({ status: 'failed', attempts: 5, claimed_at: null, created_at: twoHoursAgo }).eq('id', job.id);
+    expect(await claim()).toEqual([]);
+    expect((await send(retryJobs, { orderId })).body).toEqual({ ok: true });
+    const [back] = await claim();
+    expect(back?.id).toBe(job.id);
+    await send(reportJob, { id: back.id, outcome: { result: 'printed' } });
   });
 
   it('make no cancel slip when a paid order is deleted, even after a restore', async () => {

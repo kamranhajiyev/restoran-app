@@ -72,13 +72,13 @@ export function DateRange({ from, to, onFrom, onTo, active, onClear }: {
   active?: boolean; onClear?: () => void;
 }) {
   return (
-    <div className={`h-9 inline-flex items-center gap-2 rounded-lg border px-2.5 transition-colors ${active ? 'bg-primary-50 border-primary-300' : 'bg-white border-stone-200 hover:border-stone-300'}`}>
+    <div className={`h-9 max-w-full inline-flex items-center gap-2 rounded-lg border px-2.5 transition-colors ${active ? 'bg-primary-50 border-primary-300' : 'bg-white border-stone-200 hover:border-stone-300'}`}>
       <svg className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-primary-700' : 'text-stone-400'}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
       <input type="date" value={from} max={to || undefined} onChange={e => onFrom(e.target.value)}
-        className="text-xs font-medium text-stone-700 bg-transparent border-none outline-none w-[112px]" />
+        className="text-xs font-medium text-stone-700 bg-transparent border-none outline-none min-w-0 w-[112px]" />
       <span className="text-stone-300 text-xs">→</span>
       <input type="date" value={to} min={from || undefined} onChange={e => onTo(e.target.value)}
-        className="text-xs font-medium text-stone-700 bg-transparent border-none outline-none w-[112px]" />
+        className="text-xs font-medium text-stone-700 bg-transparent border-none outline-none min-w-0 w-[112px]" />
       {onClear && (from || to) && (
         <button onClick={onClear} title="Tarixi sıfırla"
           className="w-5 h-5 flex items-center justify-center rounded text-stone-400 hover:text-stone-700 hover:bg-stone-100">

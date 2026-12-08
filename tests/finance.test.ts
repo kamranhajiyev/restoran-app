@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   accountBalances, accountEditText, accountOffBlock, addMonths, cashStartHint, dueClosings, inClosedMonth, isClosedMonth, monthOf, deletedAccounts, deletedEntries, liveAccounts, dayLabel, entriesBetween, entriesByDay, entriesOfAccount, monthLabel, totalBalance, financeEntries, financeReport, monthRange, parseAmount,
   isInkassasiya, missingDefaults, shiftEntries, sourceAccount, INKASSASIYA,
+  canChange, changedFields, expenseBetween, isShiftExpense, shiftExpense, transactionEditText, CAT_CASH_IN, CAT_CASH_OUT,
   type FinanceAccount, type FinanceClosing, type FinanceSource, type FinanceTransaction,
 } from '@/lib/finance';
 import type { CashShift } from '@/types';
@@ -41,21 +42,23 @@ describe('a closed shift', () => {
   const sum = (accountId: string) => lines.filter(l => l.accountId === accountId)
     .reduce((t, l) => t + (l.kind === 'income' ? l.amount : -l.amount), 0);
 
-  it('brings its cash as one line: what was counted, minus what it opened with', () => {
-    expect(lines.filter(l => l.accountId === 'kassa').map(l => [l.kind, l.amount, l.category])).toEqual([['income', 100, 'Növbə · nağd']]);
+  it('brings its cash with its Məxaric added back, and the Məxaric as one expense: together, counted minus opening', () => {
+    expect(lines.filter(l => l.accountId === 'kassa').map(l => [l.kind, l.amount, l.category]))
+      .toEqual([['income', 135, CAT_CASH_IN], ['expense', 35, CAT_CASH_OUT]]);
     expect(sum('kassa')).toBe(shift.countedCash! - shift.openingCash);
   });
 
-  it('brings nothing else from Kassa: no cash in, cash out, rider or shortfall line', () => {
+  it('brings nothing else from Kassa: no cash in, rider or shortfall line', () => {
     const busy = { ...shift, movements: [...shift.movements, { id: 'p1', at: shift.openedAt, amount: 42.5, reason: 'Kuryer ödənişi', by: 'Kərim' }] };
-    for (const s of [shift, busy]) expect(shiftEntries(s, sources).map(l => l.category)).toEqual(['Növbə · nağd', 'Növbə · kart']);
+    for (const s of [shift, busy]) expect(shiftEntries(s, sources).map(l => l.category)).toEqual([CAT_CASH_IN, CAT_CASH_OUT, 'Növbə · kart']);
+    expect(shiftEntries({ ...shift, movements: [shift.movements[1]] }, sources).map(l => l.category)).toEqual([CAT_CASH_IN, 'Növbə · kart']);
     const src = readFileSync('lib/finance.ts', 'utf8');
-    for (const gone of ['Kassa məxarici', 'Kassa mədaxili', 'Kassa fərqi', 'Terminal fərqi', 'Kuryer ödənişi']) expect(src, gone).not.toContain(gone);
+    for (const gone of ['Kassa mədaxili', 'Kassa fərqi', 'Terminal fərqi', 'Kuryer ödənişi']) expect(src, gone).not.toContain(gone);
   });
 
   it('that left less cash than it opened with takes the difference off the account', () => {
-    const spent = shiftEntries({ ...shift, countedCash: 20 }, sources).find(l => l.accountId === 'kassa')!;
-    expect([spent.kind, spent.amount]).toEqual(['expense', 30]);
+    const spent = shiftEntries({ ...shift, countedCash: 20 }, sources).filter(l => l.accountId === 'kassa');
+    expect(spent.reduce((t, l) => t + (l.kind === 'income' ? l.amount : -l.amount), 0)).toBe(-30);
   });
 
   it('brings its card money as one line: the terminal\'s own total when the cashier entered it', () => {
@@ -113,8 +116,8 @@ describe('balances', () => {
 
   it('the report leaves transfers out of income and expense', () => {
     const r = financeReport(entries);
-    expect(r.totalIncome).toBe(100 + 79.4 + 0.2);   // the shift's cash and card money, and what was typed
-    expect(r.totalExpense).toBe(300.1);
+    expect(r.totalIncome).toBe(135 + 79.4 + 0.2);   // the shift's cash (Məxaric added back) and card money, and what was typed
+    expect(r.totalExpense).toBe(300.1 + 35);         // what was typed, and the shift's Məxaric
     // Money in and out is not profit, so the screen does not call anything that.
     expect(r).not.toHaveProperty('profit');
     expect(readFileSync('components/FinancePanel.tsx', 'utf8')).not.toMatch(/Mənfəət/);
@@ -214,7 +217,7 @@ describe('inkassasiya written in Kassa', () => {
     expect(at([...sources, { kind: 'inkassasiya', accountId: 'ink', fromAt: '2026-10-12T16:00:00Z' }])).toEqual([]); // chosen an hour after
     expect(at([...withInk, { kind: 'inkassasiya', accountId: 'seyf', fromAt: '2026-10-12T16:00:00Z' }])).toEqual(['ink']); // changed later
     // The cash line is the same either way.
-    expect(shiftEntries(closed, sources).find(l => l.accountId === 'kassa')!.amount).toBe(45);
+    expect(shiftEntries(closed, sources).find(l => l.category === CAT_CASH_IN)!.amount).toBe(45 + 35);
   });
 
   it('is told by its reason, however the word was typed, and only when cash went out', () => {
@@ -528,5 +531,139 @@ describe('who reaches Maliyyə', () => {
     expect(panel).not.toMatch(/\.reduce\(/);
     // A failed read is not an empty Maliyyə.
     expect(readFileSync('lib/store.ts', 'utf8')).toMatch(/if \(!accounts \|\| !transactions \|\| !sources\) return null/);
+  });
+});
+
+// Xan İzqara 2, 2026-12-06: 260 ₼ of Məxaric in the shift and 26 ₼ typed in
+// Maliyyə, and Maliyyə's Xərc said 26. The shift's Məxaric reaches Maliyyə as
+// one expense line when the shift closes; the account is not lowered twice.
+describe('the shift\'s Məxaric in Maliyyə', () => {
+  const at = '2026-12-05T20:00:00Z';
+  const xan: CashShift = {
+    id: 'x1', openedAt: '2026-12-05T06:00:00Z', openedBy: 'Kassir', openingCash: 100,
+    closedAt: at, closedBy: 'Kassir', expectedCash: 840, countedCash: 840, cardSales: 0,
+    movements: [
+      { id: 'a', at: '2026-12-05T09:00:00Z', amount: -200, reason: 'Ət', by: 'Kassir' },
+      { id: 'b', at: '2026-12-05T10:00:00Z', amount: -60, reason: 'Çörək', by: 'Kassir' },
+      { id: 'c', at: '2026-12-05T11:00:00Z', amount: -50, reason: INKASSASIYA, by: 'Kassir' },
+      { id: 'd', at: '2026-12-05T12:00:00Z', amount: -15, reason: 'Qaytarma · №12', by: 'Kassir' },
+      { id: 'e', at: '2026-12-05T13:00:00Z', amount: 30, reason: 'xırda pul', by: 'Kassir' },
+    ],
+    edits: [],
+  };
+  const typed: FinanceTransaction = { id: 't', kind: 'expense', accountId: 'kassa', amount: 26, category: 'Digər xərc', happenedAt: '2026-12-05T15:00:00Z' };
+
+  it('is added to what was typed: 260 + 26 = 286', () => {
+    expect(financeReport(financeEntries([typed], [xan], sources)).totalExpense).toBe(286);
+  });
+
+  it('is one line, at the close, with what it was for', () => {
+    const out = shiftEntries(xan, sources).filter(l => l.category === CAT_CASH_OUT);
+    expect(out.map(l => [l.id, l.kind, l.amount, l.at, l.accountId, l.title])).toEqual([['shift:x1:out', 'expense', 260, at, 'kassa', 'Növbə məxarici: Ət, Çörək']]);
+    expect(out[0].shiftId).toBe('x1');
+    expect(canChange(out[0])).toBe(false);
+  });
+
+  it('leaves the cash account where it was: the money comes off once', () => {
+    const b = accountBalances([acc('kassa', 100)], financeEntries([], [xan], sources));
+    expect(b.kassa).toBe(840);
+  });
+
+  it('is not inkassasiya, a return or money put in', () => {
+    expect(isShiftExpense({ amount: -5, reason: 'buz' })).toBe(true);
+    for (const m of [{ amount: -5, reason: INKASSASIYA }, { amount: -5, reason: 'Qaytarma · №3' }, { amount: 5, reason: 'buz' }]) expect(isShiftExpense(m), m.reason).toBe(false);
+    expect(shiftExpense(xan).amount).toBe(260);
+    expect(shiftExpense({ movements: [{ at, amount: -0.1, reason: '', by: '' }, { at, amount: -0.2, reason: '', by: '' }] })).toEqual({ amount: 0.3, title: 'Növbə məxarici' });
+  });
+
+  it('waits for the shift to close, as its cash does', () => {
+    const open = { ...xan, closedAt: undefined, expectedCash: undefined, countedCash: undefined };
+    expect(shiftEntries(open, sources).filter(l => l.category === CAT_CASH_OUT)).toEqual([]);
+  });
+
+  it('goes nowhere when no account takes the shift\'s cash', () => {
+    expect(shiftEntries(xan, [sources[1]]).filter(l => l.category === CAT_CASH_OUT)).toEqual([]);
+  });
+
+  it('the screen says so, and no longer says Məxaric stays in Kassa', () => {
+    const panel = readFileSync('components/FinancePanel.tsx', 'utf8');
+    expect(panel).toContain('«Növbə · məxaric»');
+    expect(panel).not.toMatch(/mədaxil və məxaric burada göstərilmir/);
+  });
+});
+
+// The owner could only delete a wrong line and type it again.
+describe('a typed line can be corrected', () => {
+  const t: FinanceTransaction = { id: 't', kind: 'expense', accountId: 'kassa', amount: 20, category: 'İcarə', note: 'yanvar', happenedAt: '2026-12-05T10:00:00Z' };
+
+  it('only what changed counts as a change, compared as the database compares it', () => {
+    expect(changedFields(t, { ...t })).toEqual([]);
+    expect(changedFields(t, { ...t, happenedAt: '2026-12-05T10:00:00.000Z', note: 'yanvar', category: 'İcarə' })).toEqual([]);
+    expect(changedFields({ ...t, note: undefined }, { ...t, note: '' })).toEqual([]);
+    expect(changedFields(t, { ...t, amount: 26, accountId: 'seyf' })).toEqual(['amount', 'account_id']);
+    expect(changedFields(t, { ...t, happenedAt: '2026-12-04T10:00:00Z' })).toEqual(['happened_at']);
+  });
+
+  it('only a typed line, not deleted, in a month still open', () => {
+    const e = financeEntries([t], [], [])[0];
+    expect(canChange(e)).toBe(true);
+    expect(canChange({ ...e, deletedAt: '2026-12-06T00:00:00Z' })).toBe(false);
+    expect(canChange({ ...e, closed: true })).toBe(false);
+    expect(canChange(e, { month: '2026-12', until: '2026-12-31T20:00:00Z', moved: {} })).toBe(false);
+  });
+
+  it('a correction reads in words', () => {
+    const show = { account: (id: string) => id.toUpperCase(), time: (x: string) => x.slice(0, 10) };
+    expect(transactionEditText({ at: '', by: '', field: 'amount', from: 20, to: 26 }, show)).toBe('Məbləğ: 20.00 ₼ → 26.00 ₼');
+    expect(transactionEditText({ at: '', by: '', field: 'account_id', from: 'kassa', to: 'seyf' }, show)).toBe('Hesab: KASSA → SEYF');
+    expect(transactionEditText({ at: '', by: '', field: 'note', from: null, to: 'x' }, show)).toBe('Qeyd: — → x');
+    expect(transactionEditText({ at: '', by: '', field: 'happened_at', from: '2026-12-04T10:00:00Z', to: '2026-12-05T10:00:00Z' }, show)).toBe('Tarix: 2026-12-04 → 2026-12-05');
+  });
+
+  it('the database writes who changed what, keeps the kind, and refuses a closed month', () => {
+    const sql = readFileSync('supabase/migrations/20261122_finance_edit.sql', 'utf8');
+    const grant = sql.match(/grant update \(([^)]*)\)\s+on public\.finance_transactions to authenticated/)![1].split(',').map(x => x.trim());
+    expect(grant.sort()).toEqual(['account_id', 'amount', 'category', 'happened_at', 'note', 'to_account_id']);
+    expect(sql).toMatch(/select name from profiles where id = auth\.uid\(\)/);
+    expect(sql).toMatch(/if old\.deleted_at is not null then\s+-- Deleted stays deleted, and as it was\.\s+return old;/);
+    expect(sql).toMatch(/new\.edits := old\.edits \|\| e;/);
+    expect(sql).toMatch(/old\.happened_at < closed or new\.happened_at < closed/);
+    expect(sql).toMatch(/before update of account_id, to_account_id on public\.finance_transactions/);
+    expect(sql).not.toMatch(/^grant [^;]* to [^;]*\b(anon|public)\b/m);
+    const store = readFileSync('lib/store.ts', 'utf8');
+    const update = store.slice(store.indexOf('export async function updateFinanceTransaction'), store.indexOf('export async function fetchFinanceExpense'));
+    expect(update).not.toMatch(/kind:|edits:|created_by:|deleted_at:/);
+    expect(update).toMatch(/\.is\('deleted_at', null\)/);
+  });
+
+  it('the screen offers it on typed lines only, and keeps the line\'s id', () => {
+    const panel = readFileSync('components/FinancePanel.tsx', 'utf8');
+    expect(panel).toMatch(/canChange\(e, closing\) && \(/);
+    expect(panel).toMatch(/useState\(\(\) => editing\?\.id \?\? crypto\.randomUUID\(\)\)/);
+    expect(panel).toMatch(/editing \? await updateFinanceTransaction\(t\) : await addFinanceTransaction\(t\)/);
+  });
+});
+
+// Statistika shows Xərc next to sales: the same sum as Maliyyə, from one function.
+describe('Xərc in Statistika', () => {
+  const tx: FinanceTransaction[] = [
+    { id: 'a', kind: 'expense', accountId: 'kassa', amount: 26, happenedAt: '2026-12-05T10:00:00Z' },
+    { id: 'b', kind: 'transfer', accountId: 'kassa', toAccountId: 'seyf', amount: 500, happenedAt: '2026-12-05T11:00:00Z' },
+    { id: 'c', kind: 'income', accountId: 'kassa', amount: 900, happenedAt: '2026-12-05T12:00:00Z' },
+  ];
+  const old = [{ id: 'o', at: '2026-08-10T10:00:00Z', kind: 'expense' as const, accountId: 'kassa', amount: 1000, title: 'İcarə', category: 'İcarə', closed: true }];
+
+  it('is Maliyyə\'s expense total for the days picked, closed months included', () => {
+    const open = financeEntries(tx, [], []);
+    expect(expenseBetween(open, old, '2026-06-01T00:00:00Z', '2027-01-01T00:00:00Z')).toBe(1026);
+    expect(expenseBetween(open, old, '2026-12-01T00:00:00Z', '2027-01-01T00:00:00Z')).toBe(26);
+    expect(expenseBetween(open, old, '2026-12-05T10:00:01Z', '2027-01-01T00:00:00Z')).toBe(0);
+  });
+
+  it('the page asks the store, and the store counts with lib/finance', () => {
+    const admin = readFileSync('app/admin/page.tsx', 'utf8');
+    expect(admin).toMatch(/fetchFinanceExpense\(from, to\)/);
+    expect(admin).toMatch(/label: 'Xərc'/);
+    expect(readFileSync('lib/store.ts', 'utf8')).toMatch(/return expenseBetween\(open, closed, from, to\);/);
   });
 });

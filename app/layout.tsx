@@ -23,7 +23,9 @@ export const metadata: Metadata = {
   // Every canonical and openGraph URL below is written relative to this.
   metadataBase: new URL(SITE_URL),
   title: {
-    default: 'possiblle — Restoran idarəetmə sistemi',
+    // The exe and APK window shows this on the till, admin and login pages, for
+    // restaurants and shops alike, so it names neither (2026-12-01).
+    default: 'Possiblle — Kassa və idarəetmə sistemi',
     template: '%s | possiblle',
   },
   description: DESCRIPTION,
@@ -33,7 +35,7 @@ export const metadata: Metadata = {
     siteName: 'possiblle',
     locale: 'az_AZ',
     url: '/',
-    title: 'possiblle — Restoran idarəetmə sistemi',
+    title: 'Possiblle — Kassa və idarəetmə sistemi',
     description: DESCRIPTION,
   },
 };

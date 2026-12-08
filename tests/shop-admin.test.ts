@@ -44,7 +44,8 @@ describe('a shop\'s admin', () => {
     expect(admin).toMatch(/\$\{isShop \? 'hidden' : ''\}`\}>\s*\{\(\[\['items', 'Məhsullar'\], \['stations', 'Sexlər'\]/);
     expect(admin).toMatch(/\{!isShop && stations\.length > 0 && form\.kind !== 'set' && \(/);
     expect(admin).toMatch(/filter\(\(\[val\]\) => !\(isShop && val === 'meal'\)\)/);
-    expect(admin).toMatch(/kind: kindFilter === 'all' \? \(isShop \? 'product' : 'meal'\) : kindFilter/);
+    // Built in lib/menu-add (tests/menu-add.test.ts) for both ways of adding.
+    expect(readFileSync('lib/menu-add.ts', 'utf8')).toMatch(/input\.kindFilter === 'all' \? \(input\.isShop \? 'product' : 'meal'\) : input\.kindFilter/);
   });
 
   it('has no tables on the Onlayn tab, and its QR switches show without them', () => {
@@ -71,5 +72,21 @@ describe('a shop\'s admin', () => {
   it('has no ingredients in Anbar', () => {
     expect(admin).toMatch(/<AnbarPanel setDialog=\{setDialog\} shop=\{isShop\} \/>/);
     expect(anbar).toMatch(/const typeFilter = shop \? 'product' : typeFilterPicked;/);
+  });
+});
+
+// A shop's quick-add box said "Yeni yemək adı…" under Hamısı (2026-12-01).
+describe('quick-add hint', () => {
+  it('a shop never asks for a yemək', async () => {
+    const { quickAddPlaceholder } = await import('@/lib/shop-mode');
+    for (const f of ['all', 'product']) expect(quickAddPlaceholder(f, 'shop')).toBe('Yeni məhsul adı…');
+    expect(quickAddPlaceholder('all', 'restaurant')).toBe('Yeni yemək adı…');
+    expect(quickAddPlaceholder('set', 'restaurant')).toBe('Yeni set adı…');
+  });
+
+  it('admin uses the shared hint, not its own', () => {
+    const admin = readFileSync('app/admin/page.tsx', 'utf8');
+    expect(admin).toContain('quickAddPlaceholder(kindFilter, kind)');
+    expect(admin).not.toContain("'Yeni yemək adı…'");
   });
 });

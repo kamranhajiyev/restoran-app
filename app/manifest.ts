@@ -4,7 +4,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: 'possiblle',
     short_name: 'possiblle',
-    description: 'Restoran idarəetmə sistemi',
+    description: 'Kassa və idarəetmə sistemi',
     start_url: '/',
     display: 'standalone',
     background_color: '#ffffff',

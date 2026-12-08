@@ -73,6 +73,15 @@ describe('the report since 20261116', () => {
     ]).map(p => p.problem)).toEqual(['no items']);
   });
 
+  // 2026-12-01 (Natiq): Hesabat does not need the shift or kitchen-ticket warnings.
+  it('no longer shows a long shift or unprinted kitchen tickets', () => {
+    expect(shownProblems([
+      { company: 'A', problem: 'shift open > 24h', order_number: null, at: '2026-11-30T00:00:00Z' },
+      { company: 'A', problem: 'tickets not printed', order_number: null, at: '2026-11-30T00:00:00Z', count: 3 },
+      { company: 'A', problem: 'stuck payment', order_number: 7, at: '2026-11-30T00:00:00Z' },
+    ]).map(p => p.problem)).toEqual(['stuck payment']);
+  });
+
   it('stays closed to everyone but the superadmin', () => {
     expect(hours).toMatch(/revoke all on function public\.health_check_restaurants\(\) from public, anon, authenticated/);
     expect(hours).toMatch(/if auth\.uid\(\) is not null and not public\.is_superadmin\(\) then/);

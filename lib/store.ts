@@ -14,14 +14,16 @@ import type { LeftStock } from './kind-change';
 import type { StockTrashResult } from './stock-trash';
 import { loginEventFromRow, type LoginEvent } from './login-events';
 import { supabase } from './supabase';
-import { ADD_ORDER, localWrite, RETURN_MOVEMENT, type LocalWrite } from './till-write';
+import { ADD_ORDER, localWrite, RETURN_MOVEMENT, tillPost, type LocalWrite } from './till-write';
+import { retryUnprinted, unprintedOrders } from './print-failed';
 import type { TillSettings } from './desktopPrint';
 import { cleanRules, type TillRules } from './till-rules';
 import { cleanOrderTypes, menuPriceColumn, orderTypeColumns, type OrderType } from './order-types';
 import { cleanServiceCharge, serviceChargeColumn, type ServiceCharge } from './service-charge';
 import { shownProblems, type HealthProblem, type HealthReport } from './health-report';
 import type { SplitRequestPart } from './split-bill';
-import type { AccountEdit, AccountKind, FinanceAccount, FinanceClosing, FinanceEntry, FinanceSource, FinanceTransaction, SourceKind } from './finance';
+import type { AccountEdit, AccountKind, FinanceAccount, FinanceClosing, FinanceEntry, FinanceSource, FinanceTransaction, SourceKind, TransactionEdit } from './finance';
+import { expenseBetween, financeEntries } from './finance';
 import { cleanKind, newCompanyRow, type CompanyKind } from './company-kind';
 import { cleanBarcode } from './barcode';
 import { cleanIngredients } from './ingredients';
@@ -553,33 +555,36 @@ export async function assignItemsToStation(itemIds: string[], stationId: string 
 
 // Orders whose kitchen/bar ticket never came out. A ticket that vanishes in
 // silence is worse than having no printer at all, so the seller screen shows it.
-export async function fetchFailedPrintOrders(): Promise<string[]> {
+/** A till with only its terminal link asks through these routes; see lib/print-failed.ts. */
+export type PrintLink = { companyId: string; token: string };
+
+// Orders with a kitchen ticket that has not come out (lib/print-failed.ts).
+// null when it could not be asked, so the caller keeps what it last knew
+// instead of wiping the warnings on a dropped connection.
+export async function fetchFailedPrintOrders(link?: PrintLink, also: string[] = []): Promise<string[] | null> {
   try {
-    if (!_companyId) return [];
-    const { data, error } = await supabase
-      .from('print_jobs')
-      .select('order_id')
-      .eq('company_id', _companyId)
-      .eq('status', 'failed');
-    if (error || !data) return [];
-    return [...new Set(data.map(r => r.order_id as string))];
+    if (link) {
+      const res = await tillPost<{ ok: boolean; orderIds?: string[] }>('/api/print-failures', { ...link, also });
+      return res.ok ? res.orderIds ?? [] : null;
+    }
+    if (!_companyId) return null;
+    return await unprintedOrders(supabase, _companyId, also);
   } catch {
-    return [];
+    return null;
   }
 }
 
-// Re-queue an order's failed tickets — paper jam, printer was off, someone
+// Re-queue an order's unprinted tickets — paper jam, printer was off, someone
 // binned the slip. The payload is untouched, so it reprints what was ordered
 // *then*, not what the order looks like now.
-export async function retryPrintJobs(orderId: string): Promise<string | null> {
+export async function retryPrintJobs(orderId: string, link?: PrintLink): Promise<string | null> {
+  if (link) {
+    const res = await tillPost<{ ok: boolean; error?: string }>('/api/retry-print-jobs', { ...link, orderId });
+    return res.ok ? null : res.error ?? 'Şəbəkə xətası';
+  }
   if (!_companyId) return 'Şirkət tapılmadı';
-  const { error } = await supabase
-    .from('print_jobs')
-    .update({ status: 'pending', attempts: 0, error: null })
-    .eq('order_id', orderId)
-    .eq('company_id', _companyId)
-    .eq('status', 'failed');
-  if (error) { console.error('[retryPrintJobs]', error); return error.message; }
+  const error = await retryUnprinted(supabase, _companyId, orderId);
+  if (error) { console.error('[retryPrintJobs]', error); return error; }
   return null;
 }
 
@@ -3453,7 +3458,7 @@ export async function fetchFinance(): Promise<FinanceData | null> {
         .select('id, name, kind, opening_balance, active, created_at, edits, deleted_at, deleted_by').order('created_at').order('id').range(a, b)),
       readAll(async (a, b) => {
         const q = supabase.from('finance_transactions')
-          .select('id, kind, account_id, to_account_id, amount, category, note, happened_at, created_by, deleted_at, deleted_by');
+          .select('id, kind, account_id, to_account_id, amount, category, note, happened_at, created_by, edits, deleted_at, deleted_by');
         // Deleted lines of any age: Silinənlər lists them all.
         return (until ? q.or(`happened_at.gte.${until},deleted_at.not.is.null`) : q)
           .order('happened_at', { ascending: false }).order('id').range(a, b);
@@ -3483,6 +3488,7 @@ export async function fetchFinance(): Promise<FinanceData | null> {
         toAccountId: t.to_account_id ?? undefined, amount: Number(t.amount),
         category: t.category ?? undefined, note: t.note ?? undefined,
         happenedAt: t.happened_at, createdBy: t.created_by ?? undefined,
+        edits: Array.isArray(t.edits) ? (t.edits as TransactionEdit[]) : [],
         deletedAt: t.deleted_at ?? undefined, deletedBy: t.deleted_by ?? undefined,
       })),
       sources: sources.map(s => ({ kind: s.kind as SourceKind, accountId: s.account_id ?? undefined, fromAt: s.from_at })),
@@ -3575,6 +3581,41 @@ export async function addFinanceTransaction(t: FinanceTransaction): Promise<stri
   }, { onConflict: 'id', ignoreDuplicates: true });
   if (error) { console.error('[addFinanceTransaction]', error); return error.code === 'FN001' ? financeError(error) : error.message; }
   return null;
+}
+
+/**
+ * Corrects a typed line: amount, account(s), category, note, date. Its kind
+ * stays; the database writes what changed, by whom and when, on the line.
+ */
+export async function updateFinanceTransaction(t: FinanceTransaction): Promise<string | null> {
+  const { data, error } = await supabase.from('finance_transactions').update({
+    account_id: t.accountId, to_account_id: t.kind === 'transfer' ? t.toAccountId ?? null : null,
+    amount: t.amount, category: t.category || null, note: t.note || null, happened_at: t.happenedAt,
+  }).eq('id', t.id).is('deleted_at', null).select('id');
+  if (error) { console.error('[updateFinanceTransaction]', error); return error.code === 'FN001' ? financeError(error) : error.message; }
+  // No row: deleted meanwhile (another tab), or not ours.
+  if (!data || data.length === 0) return 'Bu yazı artıq silinib və ya tapılmadı. Səhifəni yeniləyin.';
+  return null;
+}
+
+/**
+ * Statistika's Xərc: Maliyyə's expense total for [from, to), read the way
+ * Maliyyə reads it (the open months counted, the closed ones as saved).
+ * Null when any part could not be read: a half sum is not a number to show.
+ */
+export async function fetchFinanceExpense(from: string, to: string): Promise<number | null> {
+  try {
+    const data = await fetchFinance();
+    if (!data) return null;
+    const open = financeEntries(data.transactions, data.shifts, data.sources, data.closing);
+    let closed: FinanceEntry[] = [];
+    if (data.closing && Date.parse(from) < Date.parse(data.closing.until)) {
+      const { data: rows, error } = await supabase.from('finance_closings').select('entries').gt('until', from);
+      if (error || !rows) return null;
+      closed = rows.flatMap(r => (Array.isArray(r.entries) ? r.entries as FinanceEntry[] : []));
+    }
+    return expenseBetween(open, closed, from, to);
+  } catch { return null; }
 }
 
 /** Marks the line deleted. It is never erased: the database keeps it, with who and when, for Silinənlər. */

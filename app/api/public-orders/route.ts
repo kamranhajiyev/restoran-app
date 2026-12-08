@@ -41,19 +41,30 @@ export async function GET(req: NextRequest) {
   // cancelled in admin, paid on another till. Asked in the same request as the
   // new orders, so the till learns both from one call (lib/till-sync.ts
   // pullNewOrders). Almost always an empty answer.
+  //
+  // changed=1 (tills built since 2026-12-01): every one of those orders as it
+  // is now, open ones too, in `current`, so a dish removed on another till
+  // arrives at once rather than at the five-minute sweep. The till works out
+  // which differ (lib/till-sync.ts editedElsewhere). Older tills leave it off
+  // and get `closed` as before.
   const closedIds = idList(req.nextUrl.searchParams.get('closedIds'));
+  const wantsCurrent = req.nextUrl.searchParams.get('changed') === '1';
   let closed: ReturnType<typeof toOrder>[] | undefined;
+  let current: ReturnType<typeof toOrder>[] | undefined;
   if (closedIds.length) {
-    const { data: rows, error: closedError } = await db.from('orders').select('*, order_items(*)')
+    let q = db.from('orders').select('*, order_items(*)')
       .eq('company_id', companyId)
-      .in('id', closedIds)
-      .in('status', [...CLOSED_STATUSES])
+      .in('id', closedIds);
+    if (!wantsCurrent) q = q.in('status', [...CLOSED_STATUSES]);
+    const { data: rows, error: closedError } = await q
       .order('created_at', { referencedTable: 'order_items', ascending: true });
     if (closedError) return Response.json({ orders: [] }, { status: 500 });
-    closed = (rows ?? []).map(toOrder);
+    const all = (rows ?? []).map(toOrder);
+    if (wantsCurrent) current = all;
+    closed = wantsCurrent ? all.filter(o => (CLOSED_STATUSES as readonly string[]).includes(o.status as string)) : all;
   }
 
-  return Response.json({ orders, total: totalCount, ...(closed ? { closed } : {}) });
+  return Response.json({ orders, total: totalCount, ...(closed ? { closed } : {}), ...(current ? { current } : {}) });
 }
 
 /** Order ids from a comma list; anything that is not one is dropped. At most 100. */

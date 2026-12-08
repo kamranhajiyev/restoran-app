@@ -28,11 +28,12 @@ describe('company kind', () => {
     expect(store).toMatch(/from\('companies'\)\.insert\(newCompanyRow\(name, slug, kind\)\)/);
   });
 
-  it('starts a new account with table-change slips, Kassa, Çatdırılma on and the QR menu view-only', () => {
+  // 2026-12-01: the user wants these three off on a new account (on since 2026-11-18).
+  it('starts a new account with table-change slips, Kassa, Çatdırılma off and the QR menu view-only', () => {
     for (const kind of ['restaurant', 'shop'] as const) {
       expect(newCompanyRow('A', 'a', kind)).toMatchObject({
         name: 'A', slug: 'a',
-        print_table_move: true, kassa_enabled: true, delivery_enabled: true, menu_only: true,
+        print_table_move: false, kassa_enabled: false, delivery_enabled: false, menu_only: true,
       });
     }
     expect(newCompanyRow('A', 'a', 'restaurant')).not.toHaveProperty('kind');
@@ -56,5 +57,23 @@ describe('company kind', () => {
     expect(migration).toMatch(/check \(kind in \('restaurant', 'shop'\)\)/);
     expect(migration).toMatch(/grant select \(kind\) on public\.companies to authenticated;/);
     expect(migration).not.toMatch(/to anon/);
+  });
+});
+
+// 2026-12-01: a new account had no warehouse, so its first stock sale stopped
+// at "Əvvəlcə satış anbarı seçin". The database now gives every new company an
+// "Anbar" as its satış anbarı. Checked for real in tests-db/superadmin.test.ts.
+describe('new account warehouse', () => {
+  const sql = readFileSync('supabase/migrations/20261121_new_company_warehouse.sql', 'utf8');
+
+  it('makes an Anbar and picks it as satış anbarı on every new company', () => {
+    expect(sql).toMatch(/after insert on public\.companies/);
+    expect(sql).toMatch(/insert into public\.warehouses \(company_id, name\) values \(new\.id, 'Anbar'\)/);
+    expect(sql).toMatch(/set sales_warehouse_id = wh/);
+  });
+
+  it('is closed to the public key', () => {
+    expect(sql).toMatch(/revoke all on function public\.new_company_warehouse\(\) from public, anon, authenticated;/);
+    expect(sql).not.toMatch(/^\s*grant /im);
   });
 });

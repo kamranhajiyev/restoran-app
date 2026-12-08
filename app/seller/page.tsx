@@ -54,6 +54,8 @@ import { CartItems } from '@/components/seller/CartItems';
 import { setCartLineNote } from '@/lib/item-note';
 import { addAgainLine, submitButton, takeBackOne } from '@/lib/add-again';
 import { OrderRow, ORDER_GRID } from '@/components/seller/OrderRow';
+import { PrintMissedBanner } from '@/components/seller/PrintMissedBanner';
+import { MISSED_GRACE_MS, dueMissed, keepDismissed, loadDismissed, printWarnings, saveDismissed, settleMissed } from '@/lib/print-failed';
 import SplitBill from '@/components/seller/SplitBill';
 import { splitRequest, type SplitPart } from '@/lib/split-bill';
 import { PrintKitchenToggle } from '@/components/seller/PrintKitchenToggle';
@@ -1454,28 +1456,89 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
   // ── Failed station tickets ──────────────────────────────────────────────────
   // The agent gives up after five attempts. If the waiter isn't told, the order
   // simply never gets cooked and nobody finds out until the customer asks.
-  const [printFailed, setPrintFailed] = useState<Set<string>>(new Set());
-
+  // Once a try has failed, not after all five (lib/print-failed.ts), and asked
+  // every few seconds, not only when the order list changes: a waiter who
+  // switched the printer off and sent three orders saw no warning at all
+  // (Natiq, 2026-12-01).
+  const [serverFailed, setServerFailed] = useState<Set<string>>(new Set());
+  // Orders whose ticket this till just failed to print itself (printKitchenNow).
+  // Not shown at once: the queue usually prints it seconds later. After
+  // MISSED_GRACE_MS the server is asked about them (lib/print-failed.ts
+  // settleMissed); only with no answer at all are they shown from here.
+  const missedHere = useRef<Map<string, number>>(new Map());
+  const [missedShown, setMissedShown] = useState<Set<string>>(new Set());
+  const printFailed = useMemo(() => new Set([...serverFailed, ...missedShown]), [serverFailed, missedShown]);
+  // The pop-up across the top, on every screen (components/seller/PrintMissedBanner).
+  // "Bağla" hides it until a ticket of that order fails again, and is kept on
+  // the device: closing the program brought it back (2026-12-07).
+  const printCompanyId = getSession()?.companyId ?? overrideCompanyId ?? null;
+  const [printDismissed, setPrintDismissed] = useState<Set<string>>(new Set());
+  // Until the server has answered once, the failed list is empty and would
+  // throw every saved "Bağla" away.
+  const [printChecked, setPrintChecked] = useState(false);
   useEffect(() => {
-    // print_jobs is behind RLS, so this needs a session — which the terminal link
-    // has whenever it runs on a machine somebody signed in on, the register being
-    // exactly that. Without one the query returns nothing rather than failing, but
-    // asking at all is pointless.
+    setPrintChecked(false);
+    setPrintDismissed(loadDismissed(printCompanyId, typeof window === 'undefined' ? undefined : window.localStorage));
+  }, [printCompanyId]);
+  useEffect(() => {
+    if (!printChecked) return;
+    setPrintDismissed(prev => { const next = keepDismissed(prev, printFailed); return next.size === prev.size ? prev : next; });
+  }, [printFailed, printChecked]);
+  useEffect(() => {
+    if (printChecked) saveDismissed(printCompanyId, window.localStorage, printDismissed);
+  }, [printDismissed, printChecked, printCompanyId]);
+  const printWarned = useMemo(() => printWarnings(printFailed, orders, printDismissed), [printFailed, orders, printDismissed]);
+  const refreshRef = useRef<() => void>(() => {});
+  const markPrintMissed = useCallback((orderId: string) => {
+    missedHere.current = new Map(missedHere.current).set(orderId, Date.now());
+    setTimeout(() => refreshRef.current(), MISSED_GRACE_MS + 500);
+  }, []);
+
+  // print_jobs is behind RLS: a till signed in asks under its session, one with
+  // only its terminal link through a route that checks the link. A session of
+  // another company asks nothing — a terminal link must not show another
+  // restaurant's warnings.
+  const printLink = useMemo(() => {
     const companyId = getSession()?.companyId;
-    if (!companyId || (overrideCompanyId && overrideCompanyId !== companyId)) return;
-    let alive = true;
-    fetchFailedPrintOrders().then(ids => { if (alive) setPrintFailed(new Set(ids)); });
-    return () => { alive = false; };
-  }, [overrideCompanyId, orders]);
+    if (companyId) return overrideCompanyId && overrideCompanyId !== companyId ? null : { link: undefined };
+    if (overrideCompanyId && overrideToken) return { link: { companyId: overrideCompanyId, token: overrideToken } };
+    return null;
+  }, [overrideCompanyId, overrideToken]);
+
+  const refreshPrintFailed = useCallback(async () => {
+    const due = dueMissed(missedHere.current);
+    const ids = printLink ? await fetchFailedPrintOrders(printLink.link, due) : null;
+    if (due.length > 0) {
+      setMissedShown(prev => {
+        const next = settleMissed(missedHere.current, prev, due, ids !== null);
+        missedHere.current = next.missed;
+        return next.shown;
+      });
+    }
+    if (!ids) return;   // could not ask: keep what is shown
+    setServerFailed(new Set(ids));
+    setPrintChecked(true);
+  }, [printLink]);
+  useEffect(() => { refreshRef.current = () => { void refreshPrintFailed(); }; }, [refreshPrintFailed]);
+
+  useEffect(() => { refreshPrintFailed(); }, [refreshPrintFailed, orders]);
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') refreshPrintFailed();
+    }, 8_000);
+    return () => clearInterval(timer);
+  }, [refreshPrintFailed]);
 
   async function handleReprint(orderId: string) {
-    const err = await retryPrintJobs(orderId);
+    const err = await retryPrintJobs(orderId, printLink?.link);
     if (err) { showAlert('Yenidən çap alınmadı: ' + err); return; }
-    setPrintFailed(prev => { const next = new Set(prev); next.delete(orderId); return next; });
+    setServerFailed(prev => { const next = new Set(prev); next.delete(orderId); return next; });
+    missedHere.current = new Map([...missedHere.current].filter(([id]) => id !== orderId));
+    setMissedShown(prev => { const next = new Set(prev); next.delete(orderId); return next; });
+    // A requeued ticket sends no signal (only new ones do), so a till that
+    // prints would wait for its slow poll. This one asks at once.
+    if (collectsTickets()) void drainPrintQueue();
     flashSaved();
-    // The agent may fail again on a still-dead printer, so don't just trust the
-    // optimistic clear — re-check once it has had time to try.
-    setTimeout(() => { fetchFailedPrintOrders().then(ids => setPrintFailed(new Set(ids))); }, 8000);
   }
 
   async function enableSound() {
@@ -1840,6 +1903,17 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
     channel.subscribe();
     return () => { editsSoon.cancel(); supabase.removeChannel(channel); };
   }, [refreshParts, overrideCompanyId]);
+
+  // The exe and APK read Xidmət haqqı and the order types from their own copy,
+  // and the companies message above arrives before that copy is downloaded
+  // again — so a charge switched on in admin reached the till only on a restart
+  // (2026-12-01). Read them again after every pull, like Kassa and tables.
+  useEffect(() => {
+    if (dataVersion === 0) return;
+    void readSaleSettings(overrideCompanyId ?? null).then(s => {
+      if (s) { setSaleTypes(s.types); setServiceCharge(s.serviceCharge); if (s.kind) setKind(s.kind); }
+    });
+  }, [dataVersion, overrideCompanyId]);
 
   // ── cart helpers ──────────────────────────────────────────────────────────
 
@@ -2625,6 +2699,7 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
         items: newItems,
         menu,
         tableName: id => tableTitle(tables, id, undefined, halls),
+        onMissed: () => markPrintMissed(orderId),
       });
     }
     const saveError = overrideCompanyId
@@ -2825,6 +2900,7 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
           items: order.items,
           menu,
           tableName: id => tableTitle(tables, id, undefined, halls),
+          onMissed: () => markPrintMissed(order.id),
         });
       }
     }
@@ -4040,6 +4116,12 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
           Yadda saxlanıldı
         </div>
       )}
+
+      <PrintMissedBanner
+        orders={printWarned}
+        onReprint={() => { for (const o of printWarned) void handleReprint(o.id); }}
+        onClose={() => setPrintDismissed(prev => new Set([...prev, ...printWarned.map(o => o.id)]))}
+      />
 
       {/* Offline, said once and plainly, across the top of the till.
           The corner badge answers "how much is waiting"; it does not answer the

@@ -14,6 +14,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { POST as viewAs } from '@/app/api/view-as/route';
 import { GET as loginEventsList, POST as loginEvent } from '@/app/api/login-events/route';
+import { newCompanyRow } from '@/lib/company-kind';
 import { admin, anon, companyA, companyB, ownerA, ownerB, sellerA } from './setup';
 
 const AGENT = `autotest-${randomUUID()}`;
@@ -84,6 +85,27 @@ describe("a restaurant's own row", () => {
     expect(r.error).toBeNull();
     expect(r.data).toHaveLength(1);
     await superadmin.from('companies').update({ expires_at: was!.expires_at }).eq('id', companyB.id);
+  });
+
+  // 2026-12-01: a new account starts with its "Anbar" chosen as satış anbarı
+  // (20261121_new_company_warehouse.sql), and with table-change slips, Kassa
+  // and Çatdırılma off and the QR menu view-only (lib/company-kind.ts).
+  it('makes a new account with an Anbar as its satış anbarı', async () => {
+    const slug = `autotest-${randomUUID().slice(0, 8)}`;
+    const made = await superadmin.from('companies').insert(newCompanyRow('Autotest yeni', slug, 'shop')).select('id').single();
+    expect(made.error).toBeNull();
+    const id = made.data!.id as string;
+    try {
+      const { data: row } = await admin.from('companies')
+        .select('sales_warehouse_id, print_table_move, kassa_enabled, delivery_enabled, menu_only').eq('id', id).single();
+      const { data: whs } = await admin.from('warehouses').select('id, name, active').eq('company_id', id);
+      expect(whs).toEqual([{ id: row!.sales_warehouse_id, name: 'Anbar', active: true }]);
+      expect(row).toMatchObject({ print_table_move: false, kassa_enabled: false, delivery_enabled: false, menu_only: true });
+    } finally {
+      await admin.from('companies').update({ sales_warehouse_id: null }).eq('id', id);
+      await admin.from('warehouses').delete().eq('company_id', id);
+      await admin.from('companies').delete().eq('id', id);
+    }
   });
 
   // Restoran / Mağaza (20261110_company_kind.sql): it changes the whole app, so

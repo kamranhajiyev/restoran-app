@@ -8,7 +8,7 @@ export async function GET(req: NextRequest) {
   const manifest = {
     name: 'possiblle',
     short_name: 'possiblle',
-    description: 'Restoran idarəetmə sistemi',
+    description: 'Kassa və idarəetmə sistemi',
     start_url: startUrl,
     scope: '/s/',
     display: 'standalone',

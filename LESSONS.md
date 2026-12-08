@@ -159,6 +159,26 @@ it?**
 Natiq, Test Restoran PR, 2026-11-23: a phone open beside the exe took USB kitchen slips it could not print; they came out 1-3 minutes late.
 Guard: `ownsUsbTickets`, `tests/usb-tickets-owner.test.ts`
 
+**When something fails, is the person told within seconds, on every kind of
+till (logged in, link only, exe, phone)?**
+Natiq, 2026-12-01: printer off, three orders sent, and the red "Sexə çıxmadı" never showed; it waited for five tries and needed a login.
+Guard: `lib/print-failed`, `tests/print-failed.test.ts`, `tests-db/printing.test.ts`
+
+**Does a warning the person closed stay closed after a restart, and does it
+stop once the thing it warns about is over (paid, cancelled)?**
+2026-12-07: after x, "Sexə çıxmadı" came back at every start of the program, even for a paid order.
+Guard: `loadDismissed`, `tests/print-failed.test.ts` ("leaves out a paid or cancelled order")
+
+**When a quick first try fails but a slower backup still runs, does the
+warning wait for the backup's answer?**
+Natiq, 2026-12-07: the till's own print at a slow USB printer failed, "Sexə çıxmadı" showed, and the queue printed the ticket a moment later.
+Guard: `settleMissed`, `tests/print-failed.test.ts` ("a miss at this till waits")
+
+**When a setting is left empty, does the code do nothing, or quietly pick a
+default the owner never chose?**
+2026-12-07: a dish with no sex went to the first sex, so "Sexə çıxmadı" showed for it whenever that printer was off.
+Guard: `tests/set-stations.test.ts` ("a dish with no sex goes nowhere"), `tests/print-failed.test.ts`
+
 **Does this hold a device, file or port that another program on the same PC
 also needs? Take it for the job and let go after.**
 Ani Coffeeshop, 2026-11-18: the till open in Chrome held the USB printer, so the exe could not print.
@@ -216,8 +236,13 @@ Guard: `lib/ticket-font`, `tests/ticket-font.test.ts`, `lib/dates.ts`, `tests/da
 
 **When the till hears "something changed", does it fetch every kind of change
 (new, edited, closed), or only new things?**
-Natiq, Test Restoran, 2026-11-27: an open order deleted in admin printed LƏĞV at once but stayed on the exe's screen ~5 minutes, until the sweep.
-Guard: `tests/pull-new-orders.test.ts` ("closes what was closed elsewhere")
+Natiq, Test Restoran, 2026-11-27: an open order deleted in admin printed LƏĞV at once but stayed on the exe's screen ~5 minutes, until the sweep. (2026-12-01: a dish removed on the APK did the same on the exe.)
+Guard: `tests/pull-new-orders.test.ts` ("closes what was closed elsewhere", "brings in orders changed elsewhere")
+
+**After the exe/APK downloads its copy again, does every screen value read
+from that copy get read again, or only some?**
+Kamran, Test Restoran, 2026-12-01: Xidmət haqqı switched on in admin reached the APK only after a restart; Kassa and tables were re-read after a pull, the charge was not.
+Guard: `tests/service-charge.test.ts` ("reads Xidmət haqqı again after a pull")
 
 ## 3. Money
 
@@ -232,6 +257,10 @@ Guard: `tests/order-format.test.ts`, `tests/pay-split.test.ts`, `tests/statistic
 **Does every way money moves show up in the shift and day totals?**
 Cash, card, courier cash, courier card, courier debt, deletes, refunds. Courier money once never reached the day's cash.
 Guard: `tests/history-totals.test.ts`, `tests/kassa-courier.test.ts`
+
+**Is this money already hidden inside another number? Then show it, and take it off only once.**
+Xan İzqara 2, 2026-12-06: 260 ₼ of shift Məxaric was in no expense total, only netted inside the shift's cash line.
+Guard: `tests/finance.test.ts` ("the shift's Məxaric in Maliyyə")
 
 **Does this machine hold all of it, or only its own part?**
 Code review, 2026-10-08: with two tills, a shift's Terminal figure counted on the machine was short.
@@ -359,6 +388,15 @@ Guard: `tests/border-colour.test.ts`
 **Does the screen still fit on a small till monitor (1024px, side menu open)?**
 Customer till, 2026-11-03: fixed-width buttons took the order table's width; "Sifariş" shrank to nothing and its heading overlapped "Durum".
 Guard: `tests/order-row-narrow.test.ts`
+
+**What a phone hides (`hidden md:block`), does it still show somewhere else?**
+Xan İzqara 2, 2026-12-06: the owner's phone showed the admin order list with no time at all; the Vaxt column was desktop-only.
+Guard: `tests/admin-phone-time.test.ts`
+
+**Does the top bar fit a 375px phone with every button an account can have
+(məkan, terminal, install)?**
+Xan İzqara 2, 2026-12-06: the admin top bar was ~40px too wide; the page slid sideways and cut the order totals.
+Guard: `tests/admin-phone-header.test.ts`
 
 **When a shared part changes how it is drawn, does every paper or screen that
 uses it still draw whole?**
