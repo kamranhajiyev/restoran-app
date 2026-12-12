@@ -303,6 +303,10 @@ discount, in parts, and when the sale is deleted later, or restored and deleted 
 Review of Qaytarma, 2026-11-24: 2.00 paid gave back 2.01, and deleting a returned sale put its goods into stock twice. Customer, 2026-11-27: each restore + delete gave back 4, then 8, then 12.
 Guard: `tests/return-money.test.ts`, `tests-db/returns.test.ts`, `tests/sale-void-once.test.ts`, `tests-db/stock.test.ts`
 
+**When a paid period is extended late, does it start where the old one ended, or today?**
+Superadmin, 2026-12-12: an abunəlik that ended on the 5th, paid on the 10th, got 1 ay from the 10th: five free days.
+Guard: `extendExpiry`, `tests/subscription.test.ts`
+
 **Can this box take more than the bill, and where does the extra go?**
 İXLAS CAFE, 2026-11-01: 6.01 by card on a 6.00 bill was booked as card income; cash gives change, a card does not.
 Guard: `cardOverBill`, `tests/pay-split.test.ts`

@@ -647,3 +647,14 @@ the app puts the shortcut back if it is missing (electron/desktop-shortcut.ts,
 called from electron/updater.ts). An existing shortcut is never overwritten,
 because it may carry --url= / --api= for that machine. Side effect: a shortcut
 deleted on purpose comes back after the next update.
+
+
+## 2026-12-12, superadmin: 1 ay counted from today
+
+The superadmin's 1 ay / 3 ay / 6 ay / 1 il buttons added the months to today
+whenever the saved end date had already passed. A restaurant that ended on the
+5th and paid on the 10th got until the 10th of next month. Now the months are
+always added to the old end date (lib/subscription.ts extendExpiry); only a
+company with no end date counts from today. A restaurant back after a long
+stop gets its date typed by hand with "+". The same fix stops 31 Jan + 1 ay
+becoming 3 March.

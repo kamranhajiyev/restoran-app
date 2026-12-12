@@ -108,3 +108,21 @@ export const TILL_REFUSAL_TEXT: Record<TillRefusal, { title: string; hint: strin
 };
 
 export const SUPPORT_URL = 'https://wa.me/994998989876';
+
+/**
+ * The new end date when the superadmin presses 1 ay / 3 ay / 6 ay / 1 il.
+ * Counts from the saved end date even when it has already passed: a restaurant
+ * that ended on the 5th and pays on the 10th gets the 5th of next month, not
+ * five free days. Only a company with no end date yet counts from today.
+ * 31 Jan + 1 month is 28/29 Feb, never 3 March. Local noon, like the date box.
+ */
+export function extendExpiry(savedExpiry: string | null | undefined, months: number, now: Date = new Date()): Date {
+  const base = savedExpiry ? new Date(savedExpiry.slice(0, 10) + 'T12:00:00') : new Date(now);
+  base.setHours(12, 0, 0, 0);
+  const day = base.getDate();
+  base.setDate(1);
+  base.setMonth(base.getMonth() + months);
+  const lastDay = new Date(base.getFullYear(), base.getMonth() + 1, 0).getDate();
+  base.setDate(Math.min(day, lastDay));
+  return base;
+}
