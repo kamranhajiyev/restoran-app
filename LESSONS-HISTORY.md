@@ -633,3 +633,17 @@ cash line adds it back, so the account still drops once (lib/finance.ts
 shiftEntries). Typed Maliyyə lines can now be corrected as well as deleted
 (20261122_finance_edit.sql writes each change on the line), and Statistika
 shows Xərc from the same sum (expenseBetween).
+
+
+## Customers, 2026-12-12: desktop icon gone after an update
+
+A few times the Possiblle POS icon disappeared from a customer's desktop after
+the exe updated itself. The installer (electron-builder NSIS) removes the old
+version and installs the new one; during an update it never creates a desktop
+shortcut, it only tries to keep the old one. If the update stops halfway (PC
+switched off, antivirus holding a file, the till slow to close), the shortcut
+is lost and nothing makes it again. Now, on the first start after an update,
+the app puts the shortcut back if it is missing (electron/desktop-shortcut.ts,
+called from electron/updater.ts). An existing shortcut is never overwritten,
+because it may carry --url= / --api= for that machine. Side effect: a shortcut
+deleted on purpose comes back after the next update.

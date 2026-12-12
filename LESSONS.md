@@ -150,6 +150,14 @@ Guard: `tests/return-money.test.ts` ("tillFetch is only used for what the till h
 Latte Art, 2026-10-09: Kart would not take a click until the payment sheet was reopened.
 Guard: `lib/exe-focus`, `tests/exe-focus.test.ts`
 
+**Does something the browser gives for free (right click, paste, back) also exist in the exe?**
+Till setup, 2026-12-12: right click did nothing in the exe, so the till link could only be pasted with Ctrl+V.
+Guard: `tests/exe-paste.test.ts`
+
+**If an update stops halfway, what is left on the customer's PC: icon, files, settings?**
+Customers, 2026-12-12: after an exe update the desktop icon was sometimes gone; an update never makes it again, only keeps the old one.
+Guard: `tests/desktop-shortcut.test.ts`
+
 **Can every printer be connected the ways the hardware comes: USB and LAN?**
 Customer, 2026-10-30: the sexes printed by IP, but the exe's receipt printer was USB only.
 Guard: `tests/android-print.test.ts` ("the exe")
