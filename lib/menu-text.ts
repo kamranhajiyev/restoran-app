@@ -88,6 +88,28 @@ export function menuTextToRows(text: string): MenuTextResult {
   return { rows, categories, errors };
 }
 
+const KIND_WORD: Record<string, string> = { 'Yemək': 'meal', 'Məhsul': 'product', 'Set': 'set' };
+
+/** The other way round: import rows (from convertMenuPage, the menu extension)
+ *  as menu text, so menuTextToRows reads back the same dishes. A category whose
+ *  dishes have different Növ gets one header per run of the same Növ. */
+export function rowsToMenuText(rows: MenuTextResult['rows']): string {
+  const lines: string[] = [];
+  let header = '';
+  for (const r of rows) {
+    const kind = KIND_WORD[String(r[COL.kind] ?? '')];
+    const h = `# ${r[COL.category] || 'Digər'}${kind ? ` | kind=${kind}` : ''}`;
+    if (h !== header) { if (header) lines.push(''); lines.push(h); header = h; }
+    const name = String(r[COL.name]).replace(/\s+/g, ' ').trim();
+    const variants = String(r[COL.variants] ?? '').trim();
+    if (variants) { lines.push(`${name}: ${variants}`); continue; }
+    const price = Number(r[COL.price] || 0).toFixed(2);
+    const cost = r[COL.cost] === '' || r[COL.cost] === undefined ? '' : ` (${Number(r[COL.cost]).toFixed(2)})`;
+    lines.push(`${name} ${price}${cost}`);
+  }
+  return lines.join('\n') + '\n';
+}
+
 export function menuTextWorkbook(result: MenuTextResult): XLSX.WorkBook {
   const wb = XLSX.utils.book_new();
   const sheet = XLSX.utils.json_to_sheet(result.rows);

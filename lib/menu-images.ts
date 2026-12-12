@@ -348,6 +348,22 @@ export function parseMenuPage(html: string, pageUrl: string): PagePicture[] {
   return products.map(p => ({ name: p.name, imageUrl: p.photo }));
 }
 
+/** The picture list the menu extension saves (parseMenuPage read in the
+ *  person's own Chrome), for a site that turns scripts away, as Clopos
+ *  does since its Cloudflare check (2026-12). Anything not a name + picture
+ *  link is refused, so a wrong file cannot pair pictures with the wrong dishes. */
+export function readPictureList(json: string): PagePicture[] {
+  let data: unknown;
+  try { data = JSON.parse(json); } catch { throw new Error('The picture list is not JSON. Save it again with the menu extension.'); }
+  if (!Array.isArray(data) || data.length === 0) throw new Error('The picture list is empty.');
+  return data.map((p, i) => {
+    const ok = p && typeof p.name === 'string' && p.name.trim()
+      && (p.imageUrl === null || (typeof p.imageUrl === 'string' && /^https:\/\//.test(p.imageUrl)));
+    if (!ok) throw new Error(`Picture list row ${i + 1} is not { name, imageUrl (https link or null) }.`);
+    return { name: p.name, imageUrl: p.imageUrl };
+  });
+}
+
 /** A company's spelling fixes (scripts/configs/<company>.json "rename"), as
  *  [from, to] pairs replaced anywhere in a name. The converter writes the fixed
  *  names, so the picture script fixes the page's names the same way before matching. */

@@ -15,6 +15,7 @@
     "test:db": "vitest run --config vitest.db.config.ts",
     "agent": "tsx --env-file=agent/.env agent/index.ts",
     "menu": "tsx scripts/make-menu.ts",
+    "extension": "node scripts/build-extension.mjs",
     "convert": "tsx scripts/convert-menu.ts",
     "menu-images": "tsx --env-file-if-exists=.env.local scripts/menu-images.ts",
     "shrink-pictures": "tsx --env-file-if-exists=.env.local scripts/shrink-pictures.ts",

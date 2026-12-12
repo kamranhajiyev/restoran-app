@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyRenames, jsonLdProducts, matchPictures, parseCloposPage, parseMenuPage, parseMonyoPage, pictureKey, pictureStoragePath, psMeProducts,
+  applyRenames, jsonLdProducts, matchPictures, parseCloposPage, parseMenuPage, parseMonyoPage, pictureKey, pictureStoragePath, psMeProducts, readPictureList,
 } from '@/lib/menu-images';
 
 // The shape a Clopos e-menu page carries its products in: JSON with escaped quotes.
@@ -148,5 +148,24 @@ describe("a restaurant's own site (schema.org data)", () => {
     const page = parseMenuPage(html, PAGE).map(p => ({ ...p, name: applyRenames(p.name, renames) }));
     expect(matchPictures([{ id: '1', name: 'Dana əti lavaş', image: null }], page).matched).toHaveLength(1);
     expect(applyRenames('Borş')).toBe('Borş');
+  });
+});
+
+// Clopos turns scripts away since 2026-12, so the menu extension saves the
+// picture list from Chrome and `menu-images --pictures` reads it back.
+describe('picture list from the menu extension', () => {
+  it('reads back what parseMenuPage gave and pairs it like the page itself', () => {
+    const html = `<script>{${product('Mərci şorbası', pic('a1'))}},{${product('Çay', '')}}</script>`;
+    const saved = JSON.stringify(parseMenuPage(html, 'https://r.clopos.menu/az/1/products'));
+    const list = readPictureList(saved);
+    expect(list).toEqual(parseMenuPage(html, 'https://r.clopos.menu/az/1/products'));
+    expect(matchPictures([{ id: '1', name: 'Mərci şorbası', image: null }], list).matched).toHaveLength(1);
+  });
+
+  it('refuses a file that is not a picture list', () => {
+    expect(() => readPictureList('not json')).toThrow(/not JSON/);
+    expect(() => readPictureList('[]')).toThrow(/empty/);
+    expect(() => readPictureList('[{"name":"Çay","imageUrl":"javascript:alert(1)"}]')).toThrow(/row 1/);
+    expect(() => readPictureList('[{"Kateqoriya":"Şorba"}]')).toThrow(/row 1/);
   });
 });
