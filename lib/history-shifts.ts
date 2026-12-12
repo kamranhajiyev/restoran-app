@@ -94,20 +94,31 @@ export function historyTotals<T extends { id: string; status: string; cashAmount
     acc.cemi += t;
     const debt = Math.min(o.courierDebt ?? 0, t);
     if (debt > 0) {
-      const counts = !paidInView || paidInView.has(o.id);
-      const card = counts ? Math.min(o.courierCard ?? 0, debt) : 0;
-      const cash = counts ? Math.min(o.courierCash ?? 0, debt - card) : 0;
-      acc.kart += card;
-      acc.nagd += cash;
-      acc.kuryer += debt - card - cash;
+      const c = courierPart(debt, o.courierCash ?? 0, o.courierCard ?? 0, !paidInView || paidInView.has(o.id));
+      acc.kart += c.kart;
+      acc.nagd += c.nagd;
+      acc.kuryer += c.kuryer;
     }
-    // What was paid at the till, card first — any change went back in cash.
-    const rest = t - debt;
-    const cardPart = Math.min(o.cardAmount ?? 0, rest);
-    acc.kart += cardPart;
-    acc.nagd += Math.min(o.cashAmount ?? 0, rest - cardPart);
+    const till = tillPart(t - debt, o.cashAmount ?? 0, o.cardAmount ?? 0);
+    acc.kart += till.kart;
+    acc.nagd += till.nagd;
   }
   return acc;
+}
+
+/** What was paid at the till of `rest`, card first — any change went back in
+ *  cash. The database's stats_report splits it the same way. */
+export function tillPart(rest: number, cash: number, card: number): { nagd: number; kart: number } {
+  const kart = Math.min(card, rest);
+  return { kart, nagd: Math.min(cash, rest - kart) };
+}
+
+/** A rider's `debt` for one order: Nağd/Kart once paid back inside the view
+ *  (`counts`), Kuryer until then. */
+export function courierPart(debt: number, cash: number, card: number, counts: boolean): { nagd: number; kart: number; kuryer: number } {
+  const kart = counts ? Math.min(card, debt) : 0;
+  const nagd = counts ? Math.min(cash, debt - kart) : 0;
+  return { nagd, kart, kuryer: debt - kart - nagd };
 }
 
 /**

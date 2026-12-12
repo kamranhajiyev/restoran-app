@@ -65,7 +65,7 @@ describe('the database', () => {
   });
 
   it('every screen reads the saved name', () => {
-    expect(readFileSync('lib/store.ts', 'utf8')).toMatch(/tableName: o\.table_name \?\? undefined,/);
+    expect(readFileSync('lib/order-items.ts', 'utf8')).toMatch(/tableName: o\.table_name \?\? undefined,/);
     expect(readFileSync('app/api/public-orders/route.ts', 'utf8')).toMatch(/tableName: o\.table_name \?\? undefined,/);
     for (const f of ['app/seller/page.tsx', 'app/admin/page.tsx', 'app/station/page.tsx']) {
       const src = readFileSync(f, 'utf8');

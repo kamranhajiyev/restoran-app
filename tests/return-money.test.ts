@@ -218,11 +218,12 @@ describe('every report takes returns off', () => {
     expect(netRevenue(paid, [])).toBe(100);
   });
   it('admin gives them to every sum', () => {
-    for (const use of ['netOfReturns(grossStats, backs', 'payAfterReturns(payTotals, backs', 'sellerStatsOf(chartPaid, backs', 'menuCostMap, backs)',
-      'itemSalesAfterReturns(itemSales(chartPaid), backs', 'bizSettings.timezone, backs)', 'revenueByWeekday(chartPaid, bizSettings, backs)', 'chartPaid, backs, deliveryOn)']) {
+    for (const use of ['netOfReturns(grossStats, backs', 'payAfterReturns(payTotals, backs', 'reportSellers(report, backs', 'menuCostMap, backs)',
+      'itemSalesAfterReturns(reportItemSales(report), backs', 'bizSettings.timezone, backs)', 'reportByWeekday(report, bizSettings, backs)', 'soldBack, backs, deliveryOn)']) {
       expect(admin, use).toContain(use);
     }
-    expect(admin.match(/netRevenue\(ordersInDays\(/g)).toHaveLength(3);
+    // The chart's days, weeks and months, each less that period's returns.
+    expect(admin.match(/reportRevenueInDays\(report, bizSettings, .*, backs\)/g)).toHaveLength(3);
     expect(admin).not.toMatch(/\brevenue\(ordersInDays/);
   });
   it('Kassa: till and admin, open shift and closed', () => {

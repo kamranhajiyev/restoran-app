@@ -163,7 +163,7 @@ describe('what the write paths send', () => {
   it('is used by every place that inserts orders, and read back by both readers', () => {
     const read = (f: string) => readFileSync(f, 'utf8');
     for (const f of ['lib/store.ts', 'app/api/add-order/route.ts']) expect(read(f)).toContain('...serviceChargeColumn(order)');
-    for (const f of ['lib/store.ts', 'app/api/public-orders/route.ts']) expect(read(f)).toContain('serviceChargePercent: o.service_charge_percent');
+    for (const f of ['lib/order-items.ts', 'app/api/public-orders/route.ts']) expect(read(f)).toContain('serviceChargePercent: o.service_charge_percent');
     expect(read('app/api/public-settings/route.ts')).toContain('serviceCharge: data.service_charge');
   });
 });

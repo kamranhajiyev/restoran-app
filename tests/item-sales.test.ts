@@ -74,7 +74,9 @@ describe('Məhsullar', () => {
   it('Tarixçə and admin Analiz both count with lib/item-sales', () => {
     const admin = readFileSync('app/admin/page.tsx', 'utf8');
     const seller = readFileSync('app/seller/page.tsx', 'utf8');
-    expect(admin).toMatch(/import \{[^}]*\bitemSales\b[^}]*\} from '@\/lib\/item-sales'/);
+    // Admin's Analiz reads the database's dish rows through reportItemSales,
+    // which gives what itemSales gives (tests/stats-report.test.ts).
+    expect(admin).toMatch(/itemSalesAfterReturns\(reportItemSales\(report\)/);
     expect(seller).toMatch(/import \{[^}]*\bitemSales\b[^}]*\} from '@\/lib\/item-sales'/);
     // Admin's own per-item tally must not come back.
     expect(admin).not.toMatch(/itemMap\[k\]\.qty \+=/);

@@ -83,7 +83,7 @@ describe('an open shift reads the same in Kassa and Tarixçə', () => {
     // Admin's open shift is loaded by the same loader as the closed ones.
     expect(admin).toMatch(/if \(open\) \{ void loadShiftTotals\(open\)/);
     // Statistika's Ödəniş üsulları too.
-    expect(admin).toMatch(/const payTotals = historyTotals\(chartPaid, orderTotal/);
+    expect(admin).toMatch(/const payTotals = reportPay\(report,/);
     expect(admin).not.toMatch(/methodRev/);
     // The drawer-money sales formula is gone for good.
     expect(lib + admin + seller).not.toMatch(/kassaSales/);
