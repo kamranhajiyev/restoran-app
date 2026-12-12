@@ -169,7 +169,16 @@ describe('superadmin 1 ay / 3 ay buttons (extendExpiry)', () => {
     expect(ymd(extendExpiry('2027-02-20T08:00:00.000Z', 12, today))).toBe('2028-02-20');
   });
 
-  it('counts from today only when there is no end date', () => {
+  it('back after a long break: counts from today, so paying opens it', () => {
+    // 1 Aug + 1 ay = 1 Sep, already past on 10 Dec: it stayed closed after paying
+    expect(ymd(extendExpiry('2026-08-01T08:00:00.000Z', 1, today))).toBe('2027-01-10');
+    // 3 ay from 1 Aug reaches 1 Nov, still past: from today too
+    expect(ymd(extendExpiry('2026-08-01T08:00:00.000Z', 3, today))).toBe('2027-03-10');
+    // 6 ay from 1 Aug is 1 Feb, ahead: the old date still counts
+    expect(ymd(extendExpiry('2026-08-01T08:00:00.000Z', 6, today))).toBe('2027-02-01');
+  });
+
+  it('counts from today when there is no end date', () => {
     expect(ymd(extendExpiry(null, 1, today))).toBe('2027-01-10');
   });
 

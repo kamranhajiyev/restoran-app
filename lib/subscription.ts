@@ -113,11 +113,21 @@ export const SUPPORT_URL = 'https://wa.me/994998989876';
  * The new end date when the superadmin presses 1 ay / 3 ay / 6 ay / 1 il.
  * Counts from the saved end date even when it has already passed: a restaurant
  * that ended on the 5th and pays on the 10th gets the 5th of next month, not
- * five free days. Only a company with no end date yet counts from today.
+ * five free days. A company with no end date yet counts from today, and so
+ * does one back after a long break: 1 Aug + 1 ay paid on 12 Dec was 1 Sep,
+ * already past, so it stayed closed after paying (review, 2026-12-12).
  * 31 Jan + 1 month is 28/29 Feb, never 3 March. Local noon, like the date box.
  */
 export function extendExpiry(savedExpiry: string | null | undefined, months: number, now: Date = new Date()): Date {
-  const base = savedExpiry ? new Date(savedExpiry.slice(0, 10) + 'T12:00:00') : new Date(now);
+  const today = new Date(now);
+  today.setHours(12, 0, 0, 0);
+  if (!savedExpiry) return addMonthsNoon(today, months);
+  const fromSaved = addMonthsNoon(new Date(savedExpiry.slice(0, 10) + 'T12:00:00'), months);
+  return fromSaved < today ? addMonthsNoon(today, months) : fromSaved;
+}
+
+function addMonthsNoon(start: Date, months: number): Date {
+  const base = new Date(start);
   base.setHours(12, 0, 0, 0);
   const day = base.getDate();
   base.setDate(1);
