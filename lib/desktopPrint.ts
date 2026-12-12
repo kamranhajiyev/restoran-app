@@ -143,6 +143,8 @@ export interface PosNative {
   till?: TillDb;
   /** Give the window keyboard focus back (lib/exe-focus). Absent in older installers. */
   focusWindow?(): Promise<void>;
+  /** The clipboard's text (lib/paste.ts). Exe only; absent in older installers. */
+  readClipboard?(): Promise<string>;
   // Absent in installers built before the updater existed.
   update?: {
     status(): Promise<DesktopUpdate | null>;

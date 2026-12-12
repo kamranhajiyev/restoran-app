@@ -10,7 +10,8 @@
 // asks this process to put them on the wire. No key is ever shipped to a
 // customer's machine.
 
-import { app, BrowserWindow, ipcMain, net, protocol, shell } from 'electron';
+import { app, BrowserWindow, clipboard, ipcMain, Menu, net, protocol, shell } from 'electron';
+import { editMenuTemplate } from './edit-menu';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -251,6 +252,12 @@ function createWindow(): void {
 
   grantReceiptPrinterAccess(win);
 
+  // Kəs / Kopyala / Yapışdır on a right click in a box. See electron/edit-menu.ts.
+  win.webContents.on('context-menu', (_e, params) => {
+    const template = editMenuTemplate(params);
+    if (template) Menu.buildFromTemplate(template).popup({ window: win });
+  });
+
   // Once the till is on screen, so the question is asked over the app rather
   // than over nothing. See electron/printer-driver.ts.
   win.once('ready-to-show', () => setTimeout(() => void ensurePrinterDriver(win), 3_000));
@@ -449,6 +456,10 @@ if (isDriverHelper()) {
       win.focus();
       event.sender.focus();
     });
+
+    // The "Yapışdır" button on the link screen (components/TillLink). Text only,
+    // and only the page asking: the page's own clipboard read is not allowed.
+    ipcMain.handle('clipboard:read', () => clipboard.readText());
 
     startUpdater();
 

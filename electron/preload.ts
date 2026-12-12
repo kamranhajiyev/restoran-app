@@ -29,6 +29,8 @@ contextBridge.exposeInMainWorld('posNative', {
   },
   // A box that would not take a click; see lib/exe-focus.ts.
   focusWindow: (): Promise<void> => ipcRenderer.invoke('window:focus'),
+  // The text on the clipboard, for the "Yapışdır" button (lib/paste.ts).
+  readClipboard: (): Promise<string> => ipcRenderer.invoke('clipboard:read'),
 
   // A new version, downloaded and waiting for someone to click "Yenilə". See
   // electron/updater.ts.
