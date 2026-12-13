@@ -25,6 +25,21 @@ describe('desktop shortcut after an update', () => {
     expect(write).not.toHaveBeenCalled();
   });
 
+  it('an install for all users keeps its icon on the shared desktop: no second icon', () => {
+    const shared = path.join('C:', 'Users', 'Public', 'Desktop');
+    const write = vi.fn(() => true);
+    const made = restoreDesktopShortcut({
+      desktopDir: desk, sharedDesktopDir: shared, exePath: exe,
+      exists: f => f === path.join(shared, 'Possiblle POS.lnk'), write,
+    });
+    expect(made).toBe(false);
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('the updater tells it where the shared desktop is', () => {
+    expect(readFileSync('electron/updater.ts', 'utf8')).toMatch(/sharedDesktopDir: process\.env\.PUBLIC/);
+  });
+
   it('a desktop it cannot write to does not stop the till', () => {
     const write = vi.fn(() => { throw new Error('EPERM'); });
     expect(restoreDesktopShortcut({ desktopDir: desk, exePath: exe, exists: () => false, write })).toBe(false);

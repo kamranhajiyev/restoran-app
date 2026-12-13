@@ -171,6 +171,7 @@ export function startUpdater(): void {
   if (pending?.attempted) {
     restoreDesktopShortcut({
       desktopDir: app.getPath('desktop'),
+      sharedDesktopDir: process.env.PUBLIC ? path.join(process.env.PUBLIC, 'Desktop') : undefined,
       exePath: process.execPath,
       exists: fs.existsSync,
       write: (file, options) => shell.writeShortcutLink(file, 'create', options),
