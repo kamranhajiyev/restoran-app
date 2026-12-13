@@ -35,4 +35,11 @@ describe('tapping a table on the map', () => {
     expect(src).toContain('onClick={() => tapTable(t.id)}');
     expect(src).not.toContain("onClick={() => startNewOrder('masa', t.id)}");
   });
+
+  it('a busy table asks before throwing away unsaved removals, as a new order does', () => {
+    const src = readFileSync('app/seller/page.tsx', 'utf8');
+    const fn = src.slice(src.indexOf('async function tapTable('), src.indexOf('function startAppend('));
+    expect(fn).toMatch(/confirmDiscardRemovals\(\)/);
+    expect(fn.indexOf('confirmDiscardRemovals()')).toBeLessThan(fn.indexOf('startAppend('));
+  });
 });

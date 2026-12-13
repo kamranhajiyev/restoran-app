@@ -2570,9 +2570,11 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
 
   // A table on the "Yeni sifariş" map (lib/table-tap): a free one starts an
   // order, a busy one opens its order for adding, as Düzəliş does.
-  function tapTable(tableId: number) {
+  async function tapTable(tableId: number) {
     const tap = tableTap(tableId, orders);
     if (tap.kind === 'new') { void startNewOrder('masa', tableId); return; }
+    // startNewOrder asks before throwing staged removals away; this way must too.
+    if (!(await confirmDiscardRemovals())) return;
     if (tap.kind === 'append') { startAppend(tap.order); return; }
     setExpandedOrderId(tap.orders[0].id);
     setView('orders');
