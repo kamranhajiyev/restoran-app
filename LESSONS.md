@@ -307,6 +307,10 @@ Guard: `tests/return-money.test.ts`, `tests-db/returns.test.ts`, `tests/sale-voi
 Superadmin, 2026-12-12: an abunəlik that ended on the 5th, paid on the 10th, got 1 ay from the 10th: five free days.
 Guard: `extendExpiry`, `tests/subscription.test.ts`
 
+**Does a warning stop warning once the problem gets old?**
+Superadmin, 2026-12-12: Şaurma had no orders since 23 Nov; Hesabat only warned for 1–8 days, so on 9 Dec it said nothing.
+Guard: `tests/health-report.test.ts`
+
 **Can this box take more than the bill, and where does the extra go?**
 İXLAS CAFE, 2026-11-01: 6.01 by card on a 6.00 bill was booked as card income; cash gives change, a card does not.
 Guard: `cardOverBill`, `tests/pay-split.test.ts`
