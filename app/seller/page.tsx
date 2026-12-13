@@ -104,6 +104,7 @@ import { onCompanyChange } from '@/lib/company-changes';
 import { DATA_TABLES, gatherParts, type Part } from '@/lib/data-refresh';
 import { azNormalize } from '@/lib/az-text';
 import { formatDayMonthTime, formatTime } from '@/lib/dates';
+import { tableTap } from '@/lib/table-tap';
 import { dropOvertakenDrafts, dropTableDraft, loadTableDrafts, openTableDraft, putTableDraft, saveTableDrafts, tableDraftLabel, type TableDrafts } from '@/lib/table-drafts';
 
 // How many writes the server has not seen. Two stores answer that question — the
@@ -2567,6 +2568,16 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
     setView('menu');
   }
 
+  // A table on the "Yeni sifariş" map (lib/table-tap): a free one starts an
+  // order, a busy one opens its order for adding, as Düzəliş does.
+  function tapTable(tableId: number) {
+    const tap = tableTap(tableId, orders);
+    if (tap.kind === 'new') { void startNewOrder('masa', tableId); return; }
+    if (tap.kind === 'append') { startAppend(tap.order); return; }
+    setExpandedOrderId(tap.orders[0].id);
+    setView('orders');
+  }
+
   // Open the menu in "append to existing order" mode (reuses the same cart UI).
   function startAppend(order: Order) {
     setAppendOrderId(order.id);
@@ -5012,7 +5023,7 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
                       return (
                         <button
                           key={t.id}
-                          onClick={() => startNewOrder('masa', t.id)}
+                          onClick={() => tapTable(t.id)}
                           style={{
                             position: 'absolute',
                             left: posX,

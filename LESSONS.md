@@ -419,6 +419,10 @@ Guard: `tests/paper.test.ts` ("every line of a paper is drawn")
 Natiq, 2026-11-22: the seller's Şərh for the cook ("az duzlu") printed on the customer receipt and bill.
 Guard: `tests/paper.test.ts` ("a dish's Şərh stays off the guest's paper")
 
+**When two buttons lead to the same thing, do both do the same thing?**
+MY WAY, 2026-12-13: tapping the red table 8 made a second order beside the open №223 instead of adding to it, as Düzəliş does; the dish went to the kitchen twice.
+Guard: `tests/table-tap.test.ts`
+
 ## 6. Before shipping, try it like a restaurant would
 
 - Turn the internet off in the middle of the action, then back on.
