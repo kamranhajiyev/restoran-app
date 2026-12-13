@@ -1178,12 +1178,15 @@ function AdminPageContent() {
       setStatsLoaded(true);
       return;
     }
+    // Another range's numbers are not shown under this one while it loads. Before
+    // the in-flight check: picking A, then B (cached), then A again while A was
+    // still loading left B's numbers under A's dates (review, 2026-12-13).
+    if (statsShownKey.current !== key) setDataLoading(true);
     // A read already running for these days is left to finish, not dropped and started again:
     // in a rush an order changes every second or two, and a year's read never
     // finished (review, 2026-12-12). A change meanwhile reads once more after it.
+    // It cannot hang for good: every Supabase read gives up after READ_MS.
     if (statsInFlight.current.has(key)) return;
-    // Another range's numbers are not shown under this one while it loads.
-    if (statsShownKey.current !== key) setDataLoading(true);
     const gen = statsGen.current;
     statsInFlight.current.add(key);
     // A failed read is not a day with no sales. It used to show 0 ₼ and, for a

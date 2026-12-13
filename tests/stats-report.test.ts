@@ -153,6 +153,13 @@ describe('the screen reads the report', () => {
     expect(effect).toMatch(/statsInFlight\.current\.has\(key\)\) return/);
     expect(effect).not.toMatch(/cancelled/);
   });
+  it('waiting for a running read still hides the numbers of the range shown before', () => {
+    // A, then B (cached), then A again while A loads: B's numbers stood under A's dates.
+    const effect = admin.slice(admin.indexOf('statsWantKey.current = key;'), admin.indexOf('// The sales a shop'));
+    const loading = effect.indexOf('if (statsShownKey.current !== key) setDataLoading(true)');
+    expect(loading).toBeGreaterThan(-1);
+    expect(loading).toBeLessThan(effect.indexOf('statsInFlight.current.has(key)) return'));
+  });
   it('the sales a shop returns name are looked up in batches, not one long URL', () => {
     expect(admin).toMatch(/ids\.slice\(i, i \+ 100\)/);
     expect(admin).not.toMatch(/fetchOrdersOrNull\(\{ ids \}\)/);
