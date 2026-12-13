@@ -72,6 +72,34 @@ describe('the Yapışdır button', () => {
     expect(pasteHint()).toContain('Ctrl+V');
   });
 
+  it('the APK: tells the tablet to long-press, though it calls itself desktop', async () => {
+    vi.stubGlobal('window', { PosAndroid: {}, posNative: { isDesktop: true }, matchMedia: () => ({ matches: true }) });
+    const { pasteHint } = await import('@/lib/paste');
+    expect(pasteHint()).toContain('uzun basıb');
+  });
+
+  it('the APK reads the clipboard through its own Java side', async () => {
+    const { androidNative } = await import('@/lib/android-bridge');
+    const win: Record<string, unknown> = { btoa: (s: string) => s };
+    win.PosAndroid = {
+      print() {}, scan() {},
+      // Java answers later, through window.__posAndroid
+      readClipboard(id: string) { setTimeout(() => (win.__posAndroid as (i: string, e: null, r: string) => void)(id, null, ' https://x/s/a/b ')); },
+    };
+    const native = androidNative(win as never);
+    vi.stubGlobal('window', { posNative: native });
+    const { readPasted } = await import('@/lib/paste');
+    expect(await readPasted()).toBe('https://x/s/a/b');
+    expect(readFileSync('android/app/src/main/java/com/possiblle/pos/PrinterBridge.java', 'utf8'))
+      .toMatch(/@JavascriptInterface\s+public void readClipboard\(final String id\)/);
+  });
+
+  it('an older APK without it has no readClipboard, and falls back to the browser', async () => {
+    const { androidNative } = await import('@/lib/android-bridge');
+    const native = androidNative({ PosAndroid: { print() {}, scan() {} }, btoa: (s: string) => s } as never);
+    expect(native.readClipboard).toBeUndefined();
+  });
+
   it('is on the link screen', () => {
     expect(readFileSync('components/TillLink.tsx', 'utf8')).toContain('setError(pasteHint())');
     expect(readFileSync('components/TillLink.tsx', 'utf8')).toMatch(/onClick=\{paste\}/);

@@ -8,8 +8,10 @@
 /** What to tell someone when the button could not read the clipboard: a
  *  phone has no Ctrl+V, there the box takes a long press. */
 export function pasteHint(): string {
+  // The APK calls itself isDesktop for printing, but it is a phone: it said
+  // Ctrl+V on a tablet with no keyboard (review, 2026-12-12).
   const touch = typeof window !== 'undefined'
-    && !window.posNative?.isDesktop
+    && (!window.posNative?.isDesktop || 'PosAndroid' in window)
     && typeof window.matchMedia === 'function'
     && window.matchMedia('(pointer: coarse)').matches;
   return touch

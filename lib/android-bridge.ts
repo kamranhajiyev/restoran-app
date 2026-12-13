@@ -35,6 +35,8 @@ export interface AndroidPrinterBridge extends Partial<AndroidTillBridge>, Partia
   usbPrint?(id: string, key: string, base64: string): void;
   btList?(id: string): void;
   btPrint?(id: string, mac: string, base64: string): void;
+  // The Yapışdır button; absent in APKs built before 2026-12-12.
+  readClipboard?(id: string): void;
 }
 
 type Answer = (id: string, error: string | null, result: string | null) => void;
@@ -124,6 +126,11 @@ export function androidNative(win: AndroidWindow): PosNative {
     async scanPrinters() {
       return JSON.parse((await ask(id => bridge.scan(id))) ?? '[]') as string[];
     },
+    ...(typeof bridge.readClipboard === 'function' ? {
+      async readClipboard() {
+        return (await ask(id => bridge.readClipboard!(id))) ?? '';
+      },
+    } : {}),
     ...(typeof bridge.usbList === 'function' && typeof bridge.usbPrint === 'function' ? {
       async usbPrinters() {
         return JSON.parse((await ask(id => bridge.usbList!(id))) ?? '[]') as LocalPrinter[];
