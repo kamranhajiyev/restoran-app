@@ -162,7 +162,12 @@ describe('superadmin 1 ay / 3 ay buttons (extendExpiry)', () => {
 
   it('counts from the old end date even when it has passed', () => {
     expect(ymd(extendExpiry('2026-12-05T08:00:00.000Z', 1, today))).toBe('2027-01-05');
-    expect(ymd(extendExpiry('2026-12-01T08:00:00.000Z', 3, today))).toBe('2027-03-01');
+    expect(ymd(extendExpiry('2026-12-05T08:00:00.000Z', 3, today))).toBe('2027-03-05');
+  });
+
+  it('up to 7 days late (the till still worked) counts from the old date; later, from today', () => {
+    expect(ymd(extendExpiry('2026-12-03T08:00:00.000Z', 1, today))).toBe('2027-01-03');  // 7 days ago
+    expect(ymd(extendExpiry('2026-12-02T08:00:00.000Z', 1, today))).toBe('2027-01-10');  // 8 days ago
   });
 
   it('counts from the end date when it is still ahead', () => {
@@ -172,10 +177,16 @@ describe('superadmin 1 ay / 3 ay buttons (extendExpiry)', () => {
   it('back after a long break: counts from today, so paying opens it', () => {
     // 1 Aug + 1 ay = 1 Sep, already past on 10 Dec: it stayed closed after paying
     expect(ymd(extendExpiry('2026-08-01T08:00:00.000Z', 1, today))).toBe('2027-01-10');
-    // 3 ay from 1 Aug reaches 1 Nov, still past: from today too
     expect(ymd(extendExpiry('2026-08-01T08:00:00.000Z', 3, today))).toBe('2027-03-10');
-    // 6 ay from 1 Aug is 1 Feb, ahead: the old date still counts
-    expect(ymd(extendExpiry('2026-08-01T08:00:00.000Z', 6, today))).toBe('2027-02-01');
+    // 6 ay used to give 1 Feb (from 1 Aug), less than 3 ay gave (2026-12-13)
+    expect(ymd(extendExpiry('2026-08-01T08:00:00.000Z', 6, today))).toBe('2027-06-10');
+  });
+
+  it('more months never give an earlier end date', () => {
+    for (const saved of ['2026-08-01T08:00:00.000Z', '2026-11-20T08:00:00.000Z', '2026-12-05T08:00:00.000Z', '2027-02-20T08:00:00.000Z']) {
+      const ends = [1, 3, 6, 12].map(m => extendExpiry(saved, m, today).getTime());
+      expect(ends).toEqual([...ends].sort((a, b) => a - b));
+    }
   });
 
   it('counts from today when there is no end date', () => {
