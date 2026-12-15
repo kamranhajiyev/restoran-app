@@ -658,3 +658,13 @@ always added to the old end date (lib/subscription.ts extendExpiry); only a
 company with no end date counts from today. A restaurant back after a long
 stop gets its date typed by hand with "+". The same fix stops 31 Jan + 1 ay
 becoming 3 March.
+
+## 2026-12-15 · İXLAS CAFE copy · Statistika "yüklənmədi" on 6 months
+
+İXLAS CAFE was copied fresh into testing (10,265 orders, 16,766 lines). 6 ay in
+Statistika showed "Statistika yüklənmədi"; the database log said "canceling
+statement due to statement timeout" (8 s for logged-in users). stats_report
+itself took 0.4 s, but as the owner 5.2 s: the row rules on orders and
+order_items called get_my_company_id() and is_superadmin() for every row.
+Migration 20261126 wraps them in "(select ...)" so they run once per read:
+0.8 s. Same rules, same people allowed.

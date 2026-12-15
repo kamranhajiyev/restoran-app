@@ -381,6 +381,11 @@ at what it became?**
 Natiq, 2026-11-23: deleting a paid order from admin, even an old one, printed LƏĞV in the kitchen.
 Guard: `tests/cancel-slip-closed-order.test.ts`, `tests-db/printing.test.ts`
 
+**Is it still fast on the biggest restaurant, logged in as its owner? Does a
+row rule call a function once per row?**
+İXLAS CAFE copy, 2026-12-15: 6 months of Statistika took 5.2 s (limit 8 s) because the orders rules asked "whose company?" per row.
+Guard: `tests/orders-rls-once.test.ts`
+
 ## 5. Screens
 
 **Does anything open inside a box that cuts off what sticks out (a card, a list
