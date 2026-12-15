@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "Possiblle menyu köçür",
+  "version": "1.0.0",
+  "description": "Açıq menyu səhifəsini (Clopos, monyo.az, menu.ps.me, qrmenyu.az) Possiblle import faylına çevirir.",
+  "action": { "default_popup": "popup.html", "default_title": "Menyunu köçür" },
+  "permissions": ["activeTab", "scripting"]
+}

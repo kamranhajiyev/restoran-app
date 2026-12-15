@@ -62,7 +62,9 @@ describe('the menu', () => {
 describe('statistics and the orders range', () => {
   it('show a failed read as a failure, not as no sales', () => {
     const admin = read('app/admin/page.tsx');
-    expect(admin).toMatch(/if \(!o\) \{ setStatsFailed\(true\); return; \}/);
+    // only a real answer is kept; no answer is a failure on screen
+    expect(admin).toMatch(/if \(r && !changed\) statsCache\.current\.set/);
+    expect(admin).toMatch(/\} else setStatsFailed\(true\);/);
     expect(admin).not.toMatch(/fetchOrders\(\{ from, to \}\)/);
   });
 });

@@ -2,7 +2,7 @@
 // restaurants. Now every restaurant is checked at 05:00 Baku and each night is
 // saved for the superadmin page, which only the superadmin may read or run.
 
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { byCompany, problemLine, shownProblems } from '@/lib/health-report';
 
@@ -71,6 +71,17 @@ describe('the report since 20261116', () => {
       { company: 'A', problem: 'open > 3h', order_number: 9, at: '2026-11-16T00:00:00Z' },
       { company: 'A', problem: 'no items', order_number: 12, at: '2026-11-16T00:00:00Z' },
     ]).map(p => p.problem)).toEqual(['no items']);
+  });
+
+  // 2026-12-12: Şaurma, last order 23 Nov, had no line on 9 Dec — the check
+  // skipped restaurants whose last order was over 8 days old.
+  it('warns about no orders however long ago the last one was', () => {
+    const latest = readdirSync('supabase/migrations').filter(f => f.endsWith('.sql')).sort()
+      .map(f => readFileSync(`supabase/migrations/${f}`, 'utf8'))
+      .filter(sql => sql.includes('function public.health_check_restaurants()')).pop()!;
+    const noOrders = latest.slice(latest.indexOf("'no orders today'"));
+    expect(noOrders).toMatch(/l\.last_at <= now\(\) - interval '24 hours'/);
+    expect(noOrders).not.toMatch(/interval '\d+ days'/);
   });
 
   // 2026-12-01 (Natiq): Hesabat does not need the shift or kitchen-ticket warnings.

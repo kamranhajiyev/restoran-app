@@ -65,3 +65,6 @@ out-android/
 # compiled addon the installer ships.
 .winusb-build/
 native/
+
+# Menu extension build
+out-extension/

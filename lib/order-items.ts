@@ -54,6 +54,44 @@ export function splitOrderItems(rows: OrderItemRow[] | null | undefined): {
   return { items, removedItems };
 }
 
+// One `orders` row (with its `order_items`) as every screen reads it. lib/store
+// and scripts/check-money both map through here, so a check reads the orders
+// the way the admin page does.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function mapOrderRow(o: any): Order {
+  return {
+    id: o.id,
+    orderNumber: o.order_number ?? 0,
+    tillNumber: o.till_number ?? undefined,
+    tableNumber: o.table_id ?? 0,
+    tableName: o.table_name ?? undefined,
+    orderType: o.order_type ?? undefined,
+    orderTypeName: o.order_type_name ?? undefined,
+    serviceChargePercent: o.service_charge_percent ? Number(o.service_charge_percent) : undefined,
+    sellerName: o.waiter_name,
+    staffId: o.staff_id ?? undefined,
+    courierId: o.courier_id ?? undefined,
+    courierDebt: o.courier_debt ? Number(o.courier_debt) : undefined,
+    courierCash: o.courier_cash ? Number(o.courier_cash) : undefined,
+    courierCard: o.courier_card ? Number(o.courier_card) : undefined,
+    online: o.online ? true : undefined,
+    status: o.status as Order['status'],
+    note: o.note ?? undefined,
+    createdAt: o.created_at,
+    cashAmount: o.cash_amount ? Number(o.cash_amount) : undefined,
+    cardAmount: o.card_amount ? Number(o.card_amount) : undefined,
+    changeAmount: o.change_amount ? Number(o.change_amount) : undefined,
+    discountAmount: o.discount_amount ? Number(o.discount_amount) : undefined,
+    discountType: (o.discount_type as '%' | '₼') ?? undefined,
+    paidAt: o.paid_at ?? undefined,
+    cancelledAt: o.cancelled_at ?? undefined,
+    cancelledBy: o.cancelled_by ?? undefined,
+    cancelReason: o.cancel_reason ?? undefined,
+    billPrintedAt: o.bill_printed_at ?? undefined,
+    ...splitOrderItems(o.order_items),
+  };
+}
+
 // ── Auditing a receipt ───────────────────────────────────────────────────────
 
 // Three things worth a second look on a closed receipt: a line taken off after the

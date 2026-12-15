@@ -87,7 +87,7 @@ describe('after the bill', () => {
     expect(seller).toMatch(/markBillPrinted\(order\.id, at\)/);
     expect(readFileSync('lib/till-store/write.ts', 'utf8')).toMatch(/case '\/api\/bill-printed':\s+return applyBillPrinted/);
     expect(readFileSync('app/api/public-orders/route.ts', 'utf8')).toMatch(/billPrintedAt: o\.bill_printed_at/);
-    expect(readFileSync('lib/store.ts', 'utf8')).toMatch(/billPrintedAt: o\.bill_printed_at/);
+    expect(readFileSync('lib/order-items.ts', 'utf8')).toMatch(/billPrintedAt: o\.bill_printed_at/);
   });
 });
 

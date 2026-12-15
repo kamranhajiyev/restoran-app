@@ -1,7 +1,8 @@
 import { guardQuery, refusal } from './order-rules';
 import { CashShift, Category, Courier, CourierLedger, CourierPayMethod, CourierPayment, Hall, MenuItem, MenuItemVariant, ModifierGroup, ModifierOption, Order, OrderItem, ReceiptLine, ReceiptLineDetail, RecipeIngredient, RestaurantTable, ShiftEdit, ShiftMovement, Staff, StaffRole, Station, StockBalance, StockItem, StockMovement, StockReceipt, StockTransfer, Supplier, SupplierLedger, SupplierPayment, TrashItem, TransferLine, TransferLineDetail, Warehouse, WriteoffEntry } from '@/types';
-import { CompanySettings, DEFAULT_SETTINGS, DEFAULT_TZ } from './business-day';
-import { splitOrderItems } from './order-items';
+import { CompanySettings, cutoffMinutes, DEFAULT_SETTINGS, DEFAULT_TZ } from './business-day';
+import { parseStatsReport, statsTimezone, type StatsReport } from './stats-report';
+import { mapOrderRow, splitOrderItems } from './order-items';
 import { courierBalances, courierPending, sumCollections, type Collections, type ShiftSales } from './courier-pending';
 import { shiftSales } from './shift-sales';
 import { readAll } from './read-all';
@@ -805,37 +806,34 @@ async function readOrders(opts?: OrderQuery): Promise<Order[]> {
       all.push(...page);
       if (page.length < end - start + 1 || (opts?.limit && all.length >= opts.limit)) break;
     }
-    return all.map((o) => ({
-      id: o.id,
-      orderNumber: o.order_number ?? 0,
-      tillNumber: o.till_number ?? undefined,
-      tableNumber: o.table_id ?? 0,
-      tableName: o.table_name ?? undefined,
-      orderType: o.order_type ?? undefined,
-      orderTypeName: o.order_type_name ?? undefined,
-      serviceChargePercent: o.service_charge_percent ? Number(o.service_charge_percent) : undefined,
-      sellerName: o.waiter_name,
-      staffId: o.staff_id ?? undefined,
-      courierId: o.courier_id ?? undefined,
-      courierDebt: o.courier_debt ? Number(o.courier_debt) : undefined,
-      courierCash: o.courier_cash ? Number(o.courier_cash) : undefined,
-      courierCard: o.courier_card ? Number(o.courier_card) : undefined,
-      online: o.online ? true : undefined,
-      status: o.status as Order['status'],
-      note: o.note ?? undefined,
-      createdAt: o.created_at,
-      cashAmount: o.cash_amount ? Number(o.cash_amount) : undefined,
-      cardAmount: o.card_amount ? Number(o.card_amount) : undefined,
-      changeAmount: o.change_amount ? Number(o.change_amount) : undefined,
-      discountAmount: o.discount_amount ? Number(o.discount_amount) : undefined,
-      discountType: (o.discount_type as '%' | '₼') ?? undefined,
-      paidAt: o.paid_at ?? undefined,
-      cancelledAt: o.cancelled_at ?? undefined,
-      cancelledBy: o.cancelled_by ?? undefined,
-      cancelReason: o.cancel_reason ?? undefined,
-      billPrintedAt: o.bill_printed_at ?? undefined,
-      ...splitOrderItems(o.order_items),
-    }));
+    return all.map(mapOrderRow);
+  }
+}
+
+/**
+ * Statistika's sums for these business days, added up by the database
+ * (stats_report, lib/stats-report). Null when the read got no answer, which is
+ * not a range with no sales.
+ */
+export async function fetchStatsReportOrNull(q: {
+  from: string; to: string; fromDay: string; toDay: string; settings: CompanySettings;
+}): Promise<StatsReport | null> {
+  if (!_companyId) return null;
+  try {
+    const { data, error } = await supabase.rpc('stats_report', {
+      p_company: _companyId,
+      p_from: q.from,
+      p_to: q.to,
+      p_from_day: q.fromDay,
+      p_to_day: q.toDay,
+      p_tz: statsTimezone(q.settings.timezone),
+      p_cutoff_min: cutoffMinutes(q.settings),
+    });
+    if (error) { console.error('[fetchStatsReport]', error); return null; }
+    return parseStatsReport(data);
+  } catch (e) {
+    console.error('[fetchStatsReport]', e);
+    return null;
   }
 }
 

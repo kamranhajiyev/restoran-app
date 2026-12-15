@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { NextRequest } from 'next/server';
 import {
-  closedByDate, doorFor, subscriptionBanner, subscriptionExpired, tillLockAt, tillLocked, tillRefusal,
+  closedByDate, doorFor, extendExpiry, subscriptionBanner, subscriptionExpired, tillLockAt, tillLocked, tillRefusal,
   TILL_GRACE_DAYS,
 } from '@/lib/subscription';
 import { DEFAULT_SETTINGS, type CompanySettings } from '@/lib/business-day';
@@ -151,5 +151,56 @@ describe('every screen uses the same rule', () => {
   it('the browser till and the exe/APK both show the stop screen with the reason', () => {
     expect(read('app/s/[slug]/[token]/page.tsx')).toMatch(/<TillRefused/);
     expect(read('app/seller/page.tsx')).toMatch(/<TillRefused reason=\{refused\}/);
+  });
+});
+
+// 2026-12-12: 1 ay on a subscription that had already ended counted from today,
+// so a restaurant that ended on the 5th and paid on the 10th got 5 free days.
+describe('superadmin 1 ay / 3 ay buttons (extendExpiry)', () => {
+  const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const today = new Date('2026-12-10T15:00:00');
+
+  it('counts from the old end date even when it has passed', () => {
+    expect(ymd(extendExpiry('2026-12-05T08:00:00.000Z', 1, today))).toBe('2027-01-05');
+    expect(ymd(extendExpiry('2026-12-05T08:00:00.000Z', 3, today))).toBe('2027-03-05');
+  });
+
+  it('up to 7 days late (the till still worked) counts from the old date; later, from today', () => {
+    expect(ymd(extendExpiry('2026-12-03T08:00:00.000Z', 1, today))).toBe('2027-01-03');  // 7 days ago
+    expect(ymd(extendExpiry('2026-12-02T08:00:00.000Z', 1, today))).toBe('2027-01-10');  // 8 days ago
+  });
+
+  it('counts from the end date when it is still ahead', () => {
+    expect(ymd(extendExpiry('2027-02-20T08:00:00.000Z', 12, today))).toBe('2028-02-20');
+  });
+
+  it('back after a long break: counts from today, so paying opens it', () => {
+    // 1 Aug + 1 ay = 1 Sep, already past on 10 Dec: it stayed closed after paying
+    expect(ymd(extendExpiry('2026-08-01T08:00:00.000Z', 1, today))).toBe('2027-01-10');
+    expect(ymd(extendExpiry('2026-08-01T08:00:00.000Z', 3, today))).toBe('2027-03-10');
+    // 6 ay used to give 1 Feb (from 1 Aug), less than 3 ay gave (2026-12-13)
+    expect(ymd(extendExpiry('2026-08-01T08:00:00.000Z', 6, today))).toBe('2027-06-10');
+  });
+
+  it('more months never give an earlier end date', () => {
+    for (const saved of ['2026-08-01T08:00:00.000Z', '2026-11-20T08:00:00.000Z', '2026-12-05T08:00:00.000Z', '2027-02-20T08:00:00.000Z']) {
+      const ends = [1, 3, 6, 12].map(m => extendExpiry(saved, m, today).getTime());
+      expect(ends).toEqual([...ends].sort((a, b) => a - b));
+    }
+  });
+
+  it('counts from today when there is no end date', () => {
+    expect(ymd(extendExpiry(null, 1, today))).toBe('2027-01-10');
+  });
+
+  it('31 Jan + 1 month is the end of February, not March', () => {
+    expect(ymd(extendExpiry('2027-01-31T08:00:00.000Z', 1, today))).toBe('2027-02-28');
+    expect(ymd(extendExpiry('2028-01-31T08:00:00.000Z', 1, today))).toBe('2028-02-29');
+  });
+
+  it('the superadmin page uses it instead of its own sum', () => {
+    const page = readFileSync('app/superadmin/page.tsx', 'utf8');
+    expect(page).toContain('extendExpiry(');
+    expect(page).not.toMatch(/setMonth\(/);
   });
 });

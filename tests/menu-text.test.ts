@@ -4,7 +4,7 @@
 import * as XLSX from 'xlsx';
 import { describe, expect, it } from 'vitest';
 import { parseMenuFile } from '@/lib/excel';
-import { menuTextToRows, menuTextWorkbook } from '@/lib/menu-text';
+import { menuTextToRows, menuTextWorkbook, rowsToMenuText } from '@/lib/menu-text';
 import type { MenuItem } from '@/types';
 
 function file(text: string): File {
@@ -37,6 +37,25 @@ describe('menu from text', () => {
       ['Limonad', 5, undefined, 'product'],
     ]);
     expect(p.newItems[3].variants?.map(v => [v.name, v.price, v.costPrice])).toEqual([['Stəkan', 5, 1.2], ['Qrafin', 12, undefined]]);
+  });
+
+  it('menu text written from import rows reads back as the same dishes', () => {
+    // Rows as convertMenuPage gives them for a Clopos page (the menu extension copies these).
+    const rows = [
+      { Kateqoriya: 'Qəlyan Setləri', 'Məhsul': 'Gradus Qəlyan Seti 1 18:00 kimi', 'Qiymət (₼)': 11.5, 'Maya dəyəri (₼)': '', 'Mövcud': 'Bəli', 'Növ': 'Set', Variantlar: '' },
+      { Kateqoriya: 'Araqlar', 'Məhsul': 'Banket 250', 'Qiymət (₼)': 7, 'Maya dəyəri (₼)': 2.5, 'Mövcud': 'Bəli', 'Növ': 'Məhsul', Variantlar: '' },
+      { Kateqoriya: 'Araqlar', 'Məhsul': 'Çörək (yarım)', 'Qiymət (₼)': '', 'Maya dəyəri (₼)': '', 'Mövcud': 'Bəli', 'Növ': 'Yemək', Variantlar: '' },
+      { Kateqoriya: 'Çaylar', 'Məhsul': 'Limonad', 'Qiymət (₼)': 5, 'Maya dəyəri (₼)': '', 'Mövcud': 'Bəli', 'Növ': 'Yemək', Variantlar: 'Stəkan=5 | Qrafin=12' },
+    ];
+    const back = menuTextToRows(rowsToMenuText(rows));
+    expect(back.errors).toEqual([]);
+    expect(back.categories).toEqual(['Qəlyan Setləri', 'Araqlar', 'Çaylar']);
+    expect(back.rows.map(r => [r['Kateqoriya'], r['Məhsul'], r['Qiymət (₼)'], r['Maya dəyəri (₼)'], r['Növ'], r['Variantlar']])).toEqual([
+      ['Qəlyan Setləri', 'Gradus Qəlyan Seti 1 18:00 kimi', 11.5, '', 'Set', ''],
+      ['Araqlar', 'Banket 250', 7, 2.5, 'Məhsul', ''],
+      ['Araqlar', 'Çörək (yarım)', 0, '', 'Yemək', ''],
+      ['Çaylar', 'Limonad', '', '', 'Yemək', 'Stəkan=5 | Qrafin=12'],
+    ]);
   });
 
   it('names the line of a repeated dish, a missing price and a dish with no category', () => {

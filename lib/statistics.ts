@@ -88,7 +88,14 @@ export function sellerStats(paid: Order[], returns: SaleReturn[] = []): { name: 
     map[name].orders += 1;
     map[name].rev += orderTotal(o);
   });
-  const soldBy = new Map(paid.map(o => [o.id, o.sellerName]));
+  return sellersAfterReturns(map, paid, returns);
+}
+
+/** Takes the returns off sellers' rows (see sellerStats) and sorts them.
+ *  `sold`: the paid orders in view a return may name. */
+export function sellersAfterReturns(map: Record<string, { orders: number; rev: number }>,
+  sold: Pick<Order, 'id' | 'sellerName'>[], returns: SaleReturn[]): { name: string; orders: number; rev: number }[] {
+  const soldBy = new Map(sold.map(o => [o.id, o.sellerName]));
   returns.forEach(r => {
     const name = (r.orderId && soldBy.get(r.orderId)) || r.sellerName || 'Naməlum';
     if (!map[name]) map[name] = { orders: 0, rev: 0 };
@@ -115,7 +122,13 @@ export function categoryReport(paid: Order[], menu: MenuItem[], costs: Record<st
       map[cat].cost += (costs[oi.menuItem.id] ?? 0) * oi.quantity;
     });
   });
-  // A shop's returns, out of the category they were sold in.
+  return categoriesAfterReturns(map, menu, costs, returns);
+}
+
+/** Takes a shop's returns out of the category they were sold in, and sorts
+ *  the rows, most profit first. */
+export function categoriesAfterReturns(map: Record<string, { rev: number; cost: number }>, menu: MenuItem[],
+  costs: Record<string, number>, returns: SaleReturn[]) {
   returns.forEach(r => r.lines.forEach(l => {
     const cat = menu.find(m => m.id === l.menuItemId)?.category || 'Digər';
     if (!map[cat]) map[cat] = { rev: 0, cost: 0 };

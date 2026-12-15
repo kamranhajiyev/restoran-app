@@ -6,28 +6,32 @@
 //   npm run check-money -- --all           every day from the start
 //   npm run check-money -- --company=ixlas one restaurant (name or id)
 //   npm run check-money -- --day=2026-10-31
+//   npm run check-money -- --testing       "restoran testing" instead
 //
 // PRODUCTION IS ONLY EVER READ. Every query runs inside a read-only
 // transaction, and sql() refuses a query with a second statement or a word
 // that writes. Needs SUPABASE_ACCESS_TOKEN_PROD in .env.local.
 
-import { splitOrderItems, type OrderItemRow } from '../lib/order-items';
+import { mapOrderRow, splitOrderItems, type OrderItemRow } from '../lib/order-items';
+import { parseStatsReport, reportDifferences, statsReportFromOrders, statsTimezone } from '../lib/stats-report';
 import { ordersInDays, revenue } from '../lib/statistics';
 import { orderTotal } from '../components/seller/order-format';
 import { shiftSales } from '../lib/shift-sales';
 import { expectedCash } from '../lib/shift-cash';
 import { courierBalances } from '../lib/courier-pending';
 import { receiptDebts, supplierLedger, supplierPaid } from '../lib/supplier-debt';
-import { addDays, businessDayStartUtc, businessToday, type CompanySettings } from '../lib/business-day';
+import { addDays, businessDayStartUtc, businessToday, cutoffMinutes, type CompanySettings } from '../lib/business-day';
 import { readOnlySql } from '../lib/read-only-sql';
 import type { Order, ShiftMovement } from '../types';
 
-const PROJECT = 'laxeqbztathmxfbkkthb'; // production
+const TESTING = process.argv.includes('--testing');
+const PROJECT = TESTING ? 'bmqilobhdbipnpkyzomb' : 'laxeqbztathmxfbkkthb'; // restoran testing : production
 
 async function sql<T>(query: string): Promise<T[]> {
   const body = readOnlySql(query);
-  const token = process.env.SUPABASE_ACCESS_TOKEN_PROD;
-  if (!token) throw new Error('SUPABASE_ACCESS_TOKEN_PROD missing from .env.local');
+  const tokenName = TESTING ? 'SUPABASE_ACCESS_TOKEN' : 'SUPABASE_ACCESS_TOKEN_PROD';
+  const token = process.env[tokenName];
+  if (!token) throw new Error(`${tokenName} missing from .env.local`);
   const r = await fetch(`https://api.supabase.com/v1/projects/${PROJECT}/database/query`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -91,6 +95,35 @@ async function checkCompany(c: Company): Promise<Result[] | null> {
   if (!all && counted.length !== paid.length) statProblems.push(`${paid.length - counted.length} order(s) fall outside the business day`);
   results.push({ part: 'Statistika', problems: statProblems, note: `${counted.length} orders, ${money(revenue(counted))}` });
   results.push({ part: 'Payments', problems: payProblems, note: '' });
+
+  // ── Statistika's sums: the database's stats_report against the app's own ──
+  // Production gets stats_report with migration 20261124. Until then this part
+  // is skipped with a note; it used to stop the whole run (2026-12-12).
+  const [{ ok: hasReport }] = await sql<{ ok: boolean }>(`select to_regprocedure(
+      'public.stats_report(uuid, timestamptz, timestamptz, date, date, text, integer)') is not null ok`);
+  if (!hasReport) {
+    results.push({ part: 'Stat sums', problems: [], note: 'skipped: stats_report not in this database yet (migration 20261124)' });
+  } else {
+  const fromDay = all ? '2000-01-01' : day;
+  const toDay = all ? addDays(businessToday(s), 1) : day;
+  const winFrom = businessDayStartUtc(fromDay, s);
+  const winTo = new Date(+businessDayStartUtc(addDays(toDay, 1), s) - 1);
+  const full = await json<Record<string, unknown>>(`select o.*,
+      (select json_agg(i order by i.created_at) from order_items i where i.order_id = o.id) order_items
+    from orders o where o.company_id = ${C} and o.status = 'ödənilib'
+      and o.created_at >= ${iso(winFrom)} and o.created_at <= ${iso(winTo)}
+    order by o.created_at desc`);
+  const app = statsReportFromOrders(full.map(mapOrderRow), s, fromDay, toDay);
+  const tz = statsTimezone(s.timezone).replace(/'/g, "''");
+  const [{ r }] = await sql<{ r: unknown }>(`select stats_report(${C}, ${iso(winFrom)}, ${iso(winTo)},
+      '${fromDay}', '${toDay}', '${tz}', ${cutoffMinutes(s)}) r`);
+  const db = parseStatsReport(r);
+  results.push({
+    part: 'Stat sums',
+    problems: db ? reportDifferences(app, db) : ['stats_report gave no report'],
+    note: `${app.orders} orders, ${app.items.length} dish rows`,
+  });
+  }
 
   // ── Kassa: each shift closed that day, recounted ──
   type Shift = { opened_at: string; closed_at: string; opening_cash: number; expected_cash: number | null; card_sales: number | null; movements: ShiftMovement[] | null };
@@ -181,7 +214,7 @@ async function main() {
     companies = companies.filter(c => c.id === want || c.name.toLowerCase().includes(want));
     if (!companies.length) throw new Error(`no restaurant matches "${args.company}"`);
   }
-  console.log(`PRODUCTION, read only · ${args.all ? 'every day' : typeof args.day === 'string' ? args.day : 'yesterday'} · ${companies.length} restaurant(s)\n`);
+  console.log(`${TESTING ? 'restoran testing' : 'PRODUCTION'}, read only · ${args.all ? 'every day' : typeof args.day === 'string' ? args.day : 'yesterday'} · ${companies.length} restaurant(s)\n`);
 
   let bad = 0, checked = 0;
   for (const c of companies) {

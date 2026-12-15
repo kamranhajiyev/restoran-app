@@ -54,7 +54,7 @@ describe('the hall beside the table', () => {
     const admin = read('app/admin/page.tsx');
     expect(admin).toContain('{ tables, tablesOn: tablesOn && !isShop, deliveryOn, halls, shop: isShop }');
     expect(withoutHalls(admin)).toEqual([]);
-    expect(admin).toContain('tableSales(chartPaid, tables, orderTotal, halls)');
+    expect(admin).toContain('reportTables(report, tables, halls)');
     expect(withoutHalls(read('app/station/page.tsx'))).toEqual([]);
     expect(read('lib/desktopPrint.ts')).toContain('tableTitle(known.tables, id, undefined, known.halls)');
   });

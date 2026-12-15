@@ -18,6 +18,7 @@ import PasswordField from '@/components/PasswordField';
 import HealthReportPanel from '@/components/HealthReportPanel';
 import { validatePassword } from '@/lib/password';
 import { formatDate } from '@/lib/dates';
+import { extendExpiry } from '@/lib/subscription';
 import { withBranches } from '@/lib/company-tree';
 import { KIND_OPTIONS, type CompanyKind } from '@/lib/company-kind';
 
@@ -293,18 +294,7 @@ export default function SuperadminPage() {
   }
 
   function addMonthsToExpiry(months: number) {
-    const now = new Date();
-    now.setHours(12, 0, 0, 0);
-    let base: Date;
-    const savedExpiry = profileCompany?.expiresAt;
-    if (savedExpiry) {
-      const localNoon = new Date(savedExpiry.slice(0, 10) + 'T12:00:00');
-      base = localNoon > now ? new Date(localNoon) : new Date(now);
-    } else {
-      base = new Date(now);
-    }
-    base.setMonth(base.getMonth() + months);
-    setProfExpiry(base.toISOString());
+    setProfExpiry(extendExpiry(profileCompany?.expiresAt, months).toISOString());
   }
 
   async function handleToggleOwnerActive() {

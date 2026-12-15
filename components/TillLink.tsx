@@ -12,7 +12,8 @@
 // not be handed it.
 
 import { useState } from 'react';
-import { Link2, Loader2 } from 'lucide-react';
+import { ClipboardPaste, Link2, Loader2 } from 'lucide-react';
+import { pasteHint, readPasted } from '@/lib/paste';
 import { checkLink, normalTillNumber, parseTerminalLink, saveLink, type Terminal } from '@/lib/terminal-link';
 import { TILL_REFUSAL_TEXT } from '@/lib/subscription';
 
@@ -23,6 +24,12 @@ export default function TillLink({ onLinked }: { onLinked: (t: Terminal) => void
   const [till, setTill] = useState('1');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  async function paste() {
+    const text = await readPasted();
+    if (text) { setValue(text); setError(''); }
+    else setError(pasteHint());
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -72,14 +79,26 @@ export default function TillLink({ onLinked }: { onLinked: (t: Terminal) => void
           sonra proqram birbaşa PIN ekranı ilə açılacaq.
         </p>
 
-        <input
-          value={value}
-          onChange={e => { setValue(e.target.value); setError(''); }}
-          autoFocus
-          spellCheck={false}
-          placeholder="https://www.possiblle.com/s/..."
-          className="mt-5 w-full rounded-xl border border-stone-300 px-3.5 py-3 text-sm text-stone-800 placeholder:text-stone-400 focus:outline-none focus:border-primary-700"
-        />
+        {/* Right click did nothing in the exe, so the link could only go in with
+            Ctrl+V (2026-12-12). The button pastes in one click. */}
+        <div className="mt-5 flex gap-2">
+          <input
+            value={value}
+            onChange={e => { setValue(e.target.value); setError(''); }}
+            autoFocus
+            spellCheck={false}
+            placeholder="https://www.possiblle.com/s/..."
+            className="min-w-0 flex-1 rounded-xl border border-stone-300 px-3.5 py-3 text-sm text-stone-800 placeholder:text-stone-400 focus:outline-none focus:border-primary-700"
+          />
+          <button
+            type="button"
+            onClick={paste}
+            className="shrink-0 rounded-xl border border-stone-300 px-3 text-sm font-medium text-stone-700 hover:bg-stone-100 flex items-center gap-1.5"
+          >
+            <ClipboardPaste className="w-4 h-4" />
+            Yapışdır
+          </button>
+        </div>
 
         {/* Only matters in a restaurant with more than one counter, and there it
             matters a great deal: with the line down both tills number their own

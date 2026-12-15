@@ -36,8 +36,10 @@ describe("an order's dishes, read back", () => {
   });
 
   it('are split the same way by the website and the till', () => {
-    for (const file of ['lib/store.ts', 'app/api/public-orders/route.ts']) {
+    for (const file of ['lib/order-items.ts', 'app/api/public-orders/route.ts']) {
       expect(readFileSync(file, 'utf8'), file).toContain('splitOrderItems(');
     }
+    // lib/store reads every order through mapOrderRow, which splits them.
+    expect(readFileSync('lib/store.ts', 'utf8')).toContain('all.map(mapOrderRow)');
   });
 });

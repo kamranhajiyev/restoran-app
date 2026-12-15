@@ -13,13 +13,14 @@
 // Offline, nothing is found and nothing is blocked. A till must never be locked
 // out by an update it cannot download.
 
-import { app, BrowserWindow, ipcMain, net } from 'electron';
+import { app, BrowserWindow, ipcMain, net, shell } from 'electron';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { restoreDesktopShortcut } from './desktop-shortcut';
 
 const REPO = 'kamranhajiyev/restoran-app';
 const ASSET = 'PossibllePOS-Setup.exe';
@@ -165,6 +166,17 @@ export function startUpdater(): void {
   if (!app.isPackaged || process.platform !== 'win32') return;
 
   const pending = readPending();
+  // An update ran since the last start (landed or not): it may have taken the
+  // desktop icon with it.
+  if (pending?.attempted) {
+    restoreDesktopShortcut({
+      desktopDir: app.getPath('desktop'),
+      sharedDesktopDir: process.env.PUBLIC ? path.join(process.env.PUBLIC, 'Desktop') : undefined,
+      exePath: process.execPath,
+      exists: fs.existsSync,
+      write: (file, options) => shell.writeShortcutLink(file, 'create', options),
+    });
+  }
   if (pending && compare(pending.version, app.getVersion()) > 0 && fs.existsSync(pending.file)) {
     if (pending.attempted) {
       // Ran last time and the app is still the old version: the install did not

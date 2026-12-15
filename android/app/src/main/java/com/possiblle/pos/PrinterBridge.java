@@ -313,6 +313,28 @@ public class PrinterBridge {
         onLocal(id, p -> { p.btPrint(mac, Base64.decode(base64, Base64.DEFAULT)); return null; });
     }
 
+    // ── The "Yapışdır" button (lib/paste.ts) ───────────────────────────────
+    // A WebView page may not read the clipboard itself, so the button did
+    // nothing in the APK (review, 2026-12-12). Read on the UI thread, while the
+    // app is in front: Android 10+ gives the clipboard only to that app.
+
+    @JavascriptInterface
+    public void readClipboard(final String id) {
+        if (!trusted) { answer(id, "not allowed on this page", null); return; }
+        web.post(() -> {
+            try {
+                android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                    web.getContext().getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                android.content.ClipData clip = cm == null ? null : cm.getPrimaryClip();
+                CharSequence text = clip == null || clip.getItemCount() == 0
+                    ? null : clip.getItemAt(0).coerceToText(web.getContext());
+                answer(id, null, text == null ? "" : text.toString());
+            } catch (Exception e) {
+                answer(id, String.valueOf(e.getMessage()), null);
+            }
+        });
+    }
+
     @JavascriptInterface
     public void scan(final String id) {
         if (!trusted) { answer(id, "not allowed on this page", null); return; }

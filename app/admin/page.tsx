@@ -22,7 +22,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { subscriptionBanner, SUPPORT_URL } from '@/lib/subscription';
 import { getSession, logout, validateSession, loginAfterCheck, clearLocalSession, updateSession, lockAdmin, unlockAdmin, isAdminLocked, rememberTill, forgetTill } from '@/lib/auth';
 import {
-  fetchMenu, fetchMenuOrNull, fetchCategoriesOrNull, saveMenu, fetchOrders, fetchOrdersOrNull, fetchOrdersCount, updateOrderStatus, cancelOrder, editOrderPayment, editCourierOrderSplit, deleteOrder, restoreOrder,
+  fetchMenu, fetchMenuOrNull, fetchCategoriesOrNull, saveMenu, fetchOrders, fetchOrdersOrNull, fetchOrdersCount, fetchStatsReportOrNull, updateOrderStatus, cancelOrder, editOrderPayment, editCourierOrderSplit, deleteOrder, restoreOrder,
   fetchShifts, fetchShiftSales, closeShift, fetchOpenShift, addShiftMovement,
   updateShiftMovement, deleteShiftMovement, correctShiftTotals,
   fetchCategories, saveCategories,
@@ -69,10 +69,12 @@ import TillRulesPanel from '@/components/TillRulesPanel';
 import OrderTypesPanel from '@/components/OrderTypesPanel';
 import ServiceChargePanel from '@/components/ServiceChargePanel';
 import { orderServiceCharge } from '@/lib/service-charge';
-import { itemSales, itemSalesAfterReturns } from '@/lib/item-sales';
+import { itemSalesAfterReturns } from '@/lib/item-sales';
+import { costMap, ordersInDays, payAfterReturns, placesAfterReturns } from '@/lib/statistics';
 import {
-  categoryReport, costMap, netRevenue, ordersInDays, payAfterReturns, placesAfterReturns, revenueByHour, revenueByWeekday, sellerStats as sellerStatsOf, statsSummary,
-} from '@/lib/statistics';
+  EMPTY_STATS_REPORT, reportByHour, reportByWeekday, reportCategories, reportItemSales, reportPay, reportPlaces,
+  reportRevenueInDays, reportSellers, reportSummary, reportTables, type StatsReport,
+} from '@/lib/stats-report';
 import { cardSalesToSave, expectedCash, movementsIn, movementsOut, movementsTotal, paymentTooMuch } from '@/lib/shift-cash';
 import { ROLE_NAMES } from '@/lib/till-rules';
 import { cardNumber } from '@/lib/card-reader';
@@ -94,7 +96,6 @@ import { orderLabel, orderSearchText } from '@/lib/order-label';
 import { copySpot, copyTableName, keepLocalTables, nextTableName, resizeTable, tableBox, tableRadius, tablesInHall, toggleShape } from '@/lib/floor-plan';
 import { orderPlace, orderPlaceKind, PlaceKind, tableTitle } from '@/lib/order-place';
 import { placeWithType, typeExtra } from '@/lib/order-types';
-import { placeSales, tableSales } from '@/lib/place-sales';
 import { insertCopyAfter } from '@/lib/menu-copy';
 import { moneyDiff, shiftCheck } from '@/lib/shift-check';
 import { coalesce, REFRESH_GATHER_MS } from '@/lib/coalesce';
@@ -736,7 +737,7 @@ function AdminPageContent() {
   const [onlySuspicious, setOnlySuspicious] = useState(false);
   // Where the order went, and who carried it. Both narrow the list that is
   // already loaded — no refetch — and neither touches the statistics tab, which
-  // reads statsOrders and never these.
+  // reads its own report and never these.
   const [placeFilter, setPlaceFilter] = useState<PlaceKind | ''>('');
   const [tablesOpen, setTablesOpen] = useState(false);
   const [courierFilter, setCourierFilter] = useState('');
@@ -773,13 +774,27 @@ function AdminPageContent() {
   const [bizSettings, setBizSettings] = useState<CompanySettings>(DEFAULT_SETTINGS);
   const [customFrom, setCustomFrom] = useState(() => businessToday(DEFAULT_SETTINGS));
   const [customTo, setCustomTo] = useState(() => businessToday(DEFAULT_SETTINGS));
-  const [statsOrders, setStatsOrders] = useState<Order[]>([]);
+  // Statistika's sums for the range, added up by the database (lib/stats-report).
+  const [statsReport, setStatsReport] = useState<StatsReport>(EMPTY_STATS_REPORT);
+  // The company's day and timezone have arrived: a read before that would be
+  // for the wrong days and be thrown away.
+  const [settingsReady, setSettingsReady] = useState(false);
+  // A shop's returns name their sales; those sales, to take a return off the
+  // seller and the kind of sale it came from.
+  const [returnSales, setReturnSales] = useState<Order[]>([]);
   const [dataLoading, setDataLoading] = useState(true);
   const [statsLoaded, setStatsLoaded] = useState(false);
   // The last stats read failed: show that, not 0 ₼ (lib/keep-on-fail).
   const [statsFailed, setStatsFailed] = useState(false);
   const [statsRefreshKey, setStatsRefreshKey] = useState(0);
-  const statsCache = useRef<Map<string, { at: number; data: Order[] }>>(new Map());
+  // `live`: the range reaches today, so a new order changes it.
+  const statsCache = useRef<Map<string, { at: number; data: StatsReport; live: boolean }>>(new Map());
+  const statsShownKey = useRef('');
+  // The days on screen now, the reads still running, and a count bumped on
+  // every order change (statsGen), so a read can tell it is already behind.
+  const statsWantKey = useRef('');
+  const statsInFlight = useRef<Set<string>>(new Set());
+  const statsGen = useRef(0);
   // What couriers handed over inside the selected range, split by how it arrived.
   // Kept beside the orders rather than derived from them: a settlement is dated by
   // when the money reached the counter, which is rarely the day of the delivery.
@@ -1058,6 +1073,7 @@ function AdminPageContent() {
       const t = businessToday(s);
       setCustomFrom(t);
       setCustomTo(t);
+      setSettingsReady(true);
     });
     fetchStaff().then(setPinStaff);
     fetchCouriers().then(cs => setCourierNames(Object.fromEntries(cs.map(c => [c.id, c.name]))));
@@ -1138,33 +1154,81 @@ function AdminPageContent() {
     return () => { cancelled = true; };
   }, [sessionReady, tab, customFrom, customTo, bizSettings, statsRefreshKey]);
 
-  // Fetched ranges are cached in memory: fully-past ranges forever, ranges touching today for 60s.
+  // Statistika's sums, from the database (lib/stats-report): a few hundred
+  // rows whatever the range, not every order with every line (2026-12-12).
+  // Read only while Statistika is open, once the company's day is known.
+  // Past ranges are kept; one reaching today is read again when an order
+  // changes (invalidateTodayStatsCache), with the old numbers left up meanwhile.
   useEffect(() => {
-    if (!sessionReady) return;
+    if (!sessionReady || !settingsReady || tab !== 'stats') return;
     const bizT = businessToday(bizSettings);
     const valid = !!(customFrom && customTo && customFrom <= customTo);
     const [f, t] = valid ? [customFrom, customTo] : presetRange('bugün', bizT);
     // a business day runs from cutoff to cutoff in the company timezone
     const [from, to] = statsRangeUtc(f, t, bizSettings);
     const key = `${from}|${to}`;
-    const ttl = t >= bizT ? 60000 : Infinity;
+    const live = t >= bizT;
+    statsWantKey.current = key;
     const cached = statsCache.current.get(key);
-    if (cached && Date.now() - cached.at < ttl) {
-      setStatsOrders(cached.data);
+    if (cached && (!live || Date.now() - cached.at < 60000)) {
+      statsShownKey.current = key;
+      setStatsReport(cached.data);
+      setStatsFailed(false);
       setDataLoading(false);
       setStatsLoaded(true);
       return;
     }
-    setDataLoading(true);
-    setStatsFailed(false);
+    // Another range's numbers are not shown under this one while it loads. Before
+    // the in-flight check: picking A, then B (cached), then A again while A was
+    // still loading left B's numbers under A's dates (review, 2026-12-13).
+    if (statsShownKey.current !== key) setDataLoading(true);
+    // A read already running for these days is left to finish, not dropped and started again:
+    // in a rush an order changes every second or two, and a year's read never
+    // finished (review, 2026-12-12). A change meanwhile reads once more after it.
+    // It cannot hang for good: every Supabase read gives up after READ_MS.
+    if (statsInFlight.current.has(key)) return;
+    const gen = statsGen.current;
+    statsInFlight.current.add(key);
     // A failed read is not a day with no sales. It used to show 0 ₼ and, for a
     // past day, keep that in the cache until the page reloaded (2026-10-08).
-    fetchOrdersOrNull({ from, to }).then(o => {
-      if (!o) { setStatsFailed(true); return; }
-      statsCache.current.set(key, { at: Date.now(), data: o });
-      setStatsOrders(o);
-    }).finally(() => { setDataLoading(false); setStatsLoaded(true); });
-  }, [sessionReady, customFrom, customTo, bizSettings, statsRefreshKey]);
+    fetchStatsReportOrNull({ from, to, fromDay: f, toDay: t, settings: bizSettings }).then(r => {
+      statsInFlight.current.delete(key);
+      const changed = live && statsGen.current !== gen;
+      if (r && !changed) statsCache.current.set(key, { at: Date.now(), data: r, live });
+      // Days no longer picked: kept above if still current, not shown.
+      if (statsWantKey.current !== key) return;
+      if (r) {
+        statsShownKey.current = key;
+        setStatsFailed(false);
+        setStatsReport(r);
+      } else setStatsFailed(true);
+      setDataLoading(false);
+      setStatsLoaded(true);
+      // Orders changed while it ran: read these days once more, a moment later.
+      if (changed) setTimeout(() => setStatsRefreshKey(k => k + 1), 3000);
+    });
+  }, [sessionReady, settingsReady, tab, customFrom, customTo, bizSettings, statsRefreshKey]);
+
+  // The sales a shop's returns name, for Satıcı statistikası and Satış tipləri.
+  useEffect(() => {
+    // Only sales not looked up yet, 100 ids a read: hundreds in one URL made it
+    // too long and the read failed (review, 2026-12-12). Found sales are kept,
+    // so a failed batch leaves the others, and a return only finds its own sale.
+    const known = new Set(returnSales.map(o => o.id));
+    const ids = [...new Set((statsReturns ?? []).map(r => r.orderId).filter((id): id is string => !!id && !known.has(id)))];
+    if (!isShop || ids.length === 0) return;
+    let cancelled = false;
+    const batches: string[][] = [];
+    for (let i = 0; i < ids.length; i += 100) batches.push(ids.slice(i, i + 100));
+    Promise.all(batches.map(b => fetchOrdersOrNull({ ids: b }))).then(found => {
+      const add = found.flatMap(o => o ?? []);
+      if (cancelled || add.length === 0) return;
+      setReturnSales(prev => [...prev.filter(o => !add.some(a => a.id === o.id)), ...add]);
+    });
+    return () => { cancelled = true; };
+    // returnSales is left out on purpose: adding to it must not start a read.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isShop, statsReturns]);
 
   // Courier settlements for the same window, cached the same way — the orders
   // they name tell Ödəniş üsulları which deliveries were paid back inside the
@@ -1534,7 +1598,9 @@ function AdminPageContent() {
     const bizT = businessToday(bizSettings);
     const [f, t] = presetRange('bugün', bizT);
     const [from, to] = statsRangeUtc(f, t, bizSettings);
-    statsCache.current.delete(`${from}|${to}`);
+    // Every range reaching today, not only Bu gün: Bu ay has the new order too.
+    for (const [key, c] of statsCache.current) if (c.live) statsCache.current.delete(key);
+    statsGen.current += 1;
     collectedCache.current.delete(`${from}|${to}`);
     setStatsRefreshKey(k => k + 1);
   }
@@ -2745,8 +2811,9 @@ function AdminPageContent() {
   }
 
   // ── stats computations ────────────────────────────────────────────────────
-  // While a new range is loading, show empty charts — old orders plotted on the new axis would be misleading
-  const paidOrders = (dataLoading || statsFailed ? [] : statsOrders).filter(o => o.status === 'ödənilib');
+  // While a new range is loading, show empty charts — old orders plotted on the new axis would be misleading.
+  // The sums come from the database (lib/stats-report); the screen only lays them out.
+  const report = dataLoading || statsFailed ? EMPTY_STATS_REPORT : statsReport;
   // A shop's returns in the same days; every sum below takes them off (lib/statistics).
   const backs = dataLoading || statsFailed ? [] : statsReturns ?? [];
   const activeOrders = orders.filter(isOrderOpen);
@@ -2824,7 +2891,7 @@ function AdminPageContent() {
 
     const dayCount = dayDiff(rangeTo, rangeFrom) + 1;
     if (dayCount === 1) {
-      const byHour = revenueByHour(ordersInDays(paidOrders, bizSettings, rangeFrom, rangeFrom), bizSettings.timezone);
+      const byHour = reportByHour(report, bizSettings.timezone);
       return byHour.map((rev, h) => ({
         label: `${String(h).padStart(2, '0')}:00`,
         fullLabel: `${dayFull(dayToDate(rangeFrom))}, ${String(h).padStart(2, '0')}:00–${String(h + 1).padStart(2, '0')}:00`,
@@ -2838,7 +2905,7 @@ function AdminPageContent() {
         return {
           label: i === 0 || d.getDate() === 1 ? `${d.getDate()} ${AZ_MON_SHORT[d.getMonth()]}` : String(d.getDate()),
           fullLabel: dayFull(d),
-          rev: netRevenue(ordersInDays(paidOrders, bizSettings, ds, ds), ordersInDays(backs, bizSettings, ds, ds)),
+          rev: reportRevenueInDays(report, bizSettings, ds, ds, backs),
         };
       });
     }
@@ -2850,7 +2917,7 @@ function AdminPageContent() {
         return {
           label: `${dayToDate(wS).getDate()} ${AZ_MON_SHORT[dayToDate(wS).getMonth()]}`,
           fullLabel: weekFull(dayToDate(wS), dayToDate(wE)),
-          rev: netRevenue(ordersInDays(paidOrders, bizSettings, wS, addDays(wE, -1)), ordersInDays(backs, bizSettings, wS, addDays(wE, -1))),
+          rev: reportRevenueInDays(report, bizSettings, wS, addDays(wE, -1), backs),
         };
       });
     }
@@ -2866,15 +2933,15 @@ function AdminPageContent() {
       return {
         label: AZ_MON_SHORT[month],
         fullLabel: monthFull(new Date(year, month, 1)),
-        rev: netRevenue(ordersInDays(paidOrders, bizSettings, mS, addDays(mE, -1)), ordersInDays(backs, bizSettings, mS, addDays(mE, -1))),
+        rev: reportRevenueInDays(report, bizSettings, mS, addDays(mE, -1), backs),
       };
     });
   })();
 
-  const chartPaid = ordersInDays(paidOrders, bizSettings, rangeFrom, rangeTo);
-  const allClosedOrders = (dataLoading || statsFailed ? [] : statsOrders).filter(o => o.status === 'ödənilib' || o.status === 'ləğv edildi');
-  const chartAllOrders = ordersInDays(allClosedOrders, bizSettings, rangeFrom, rangeTo);
-  const grossStats = statsSummary(chartPaid, menuCostMap);
+  // The paid sales the returns name, in the range: a return comes off their
+  // seller and their kind of sale.
+  const soldBack = ordersInDays(returnSales.filter(o => o.status === 'ödənilib'), bizSettings, rangeFrom, rangeTo);
+  const grossStats = reportSummary(report, menuCostMap);
   const chartAvg = grossStats.avg;
   // After a shop's returns (lib/returns): what really stayed sold.
   const {
@@ -2887,18 +2954,18 @@ function AdminPageContent() {
   // sale. Test Restoran, 2026-10-06: Kassa kept a paid-back delivery under
   // Kuryer while Tarixçə had it in Nağd. Orders saved before payment tracking
   // (no amounts) count in no bar, so the bars still add up to 100%.
-  const payTotals = historyTotals(chartPaid, orderTotal,
+  const payTotals = reportPay(report,
     courierCollected.paidOrderIds ? new Set(courierCollected.paidOrderIds) : undefined);
   const { nagd: cashRev, kart: cardRev, kuryer: courierRev } = payAfterReturns(payTotals, backs);
   const totalPayRev = Math.max(0, cashRev) + Math.max(0, cardRev) + courierRev;
-  const sellerStats = sellerStatsOf(chartPaid, backs);
+  const sellerStats = reportSellers(report, backs, soldBack);
 
-  const repCategories = categoryReport(chartPaid, menu, menuCostMap, backs);
+  const repCategories = reportCategories(report, menu, menuCostMap, backs);
   const maxRepCatProfit = Math.max(...repCategories.map(c => Math.abs(c.profit)), 0.01);
 
   // Counted by lib/item-sales, the same function Tarixçə's Məhsullar list uses.
   // A unit's cost is fixed per item and per size, so cost is qty × unit cost.
-  const soldItems = itemSalesAfterReturns(itemSales(chartPaid), backs, menu).items;
+  const soldItems = itemSalesAfterReturns(reportItemSales(report), backs, menu).items;
   const itemMap: Record<string, { name: string; cat: string; qty: number; rev: number; cost: number }> =
     Object.fromEntries(soldItems.map(s => [s.id, { name: s.name, cat: s.category, qty: s.qty, rev: s.rev, cost: (menuCostMap[s.id] ?? 0) * s.qty }]));
   // More came back than was sold: in Analiz (it adds up), not a top seller.
@@ -2983,11 +3050,11 @@ function AdminPageContent() {
     pushAnaliz(id, s.name, s.cat, [], false, true);
   });
 
-  const hourlyData = revenueByHour(chartPaid, bizSettings.timezone, backs).map((rev, h) => ({ label: String(h), rev }));
+  const hourlyData = reportByHour(report, bizSettings.timezone, backs).map((rev, h) => ({ label: String(h), rev }));
   const maxHourly = Math.max(...hourlyData.map(h => h.rev), 0.01);
 
   const WEEKDAYS = ['Be', 'Ça', 'Çə', 'Ca', 'Cü', 'Şə', 'Ba'];
-  const byWeekday = revenueByWeekday(chartPaid, bizSettings, backs);
+  const byWeekday = reportByWeekday(report, bizSettings, backs);
   const weeklyData = WEEKDAYS.map((label, i) => ({ label, rev: byWeekday[i] }));
   const maxWeekly = Math.max(...weeklyData.map(w => w.rev), 0.01);
 
@@ -3487,7 +3554,7 @@ function AdminPageContent() {
                     { label: 'Orta çek',    value: `${chartAvg.toFixed(2)} ₼`,      icon: Receipt,   color: 'text-stone-800' },
                     ...(isShop ? [{ label: 'Qaytarma', value: statsReturns === null ? '— (internet)' : `${chartReturned > 0 ? '−' : ''}${chartReturned.toFixed(2)} ₼`, icon: RefreshCw, color: 'text-red-600' }] : []),
                     { label: 'Xərc', value: !statsExpense ? '…' : statsExpense.sum === null ? '— (internet)' : `${statsExpense.sum.toFixed(2)} ₼`, icon: TrendingDown, color: 'text-red-600' },
-                    { label: 'Sifarişlər',  value: String(chartPaid.length),         icon: Coffee,    color: 'text-stone-800' },
+                    { label: 'Sifarişlər',  value: String(report.orders),         icon: Coffee,    color: 'text-stone-800' },
                   ].map((kpi, i, arr) => {
                     const Icon = kpi.icon;
                     return (
@@ -3570,7 +3637,7 @@ function AdminPageContent() {
                     <p className="text-sm text-stone-400 text-center py-4">Məlumat yoxdur</p>
                   ) : (
                     <div className="space-y-3">
-                      {placesAfterReturns(placeSales(chartPaid, deliveryOn, orderTotal, isShop), chartPaid, backs, deliveryOn).map(ps => {
+                      {placesAfterReturns(reportPlaces(report, deliveryOn, isShop), soldBack, backs, deliveryOn).map(ps => {
                         const { pct } = ps;
                         const isMasa = ps.kind === 'masa';
                         return (
@@ -3593,7 +3660,7 @@ function AdminPageContent() {
                             </div>
                             {isMasa && tablesOpen && (
                               <div className="mt-2 ml-5 space-y-1">
-                                {tableSales(chartPaid, tables, orderTotal, halls).map(t => (
+                                {reportTables(report, tables, halls).map(t => (
                                   <div key={t.name} className="flex justify-between text-xs text-stone-600">
                                     <span>{t.name} <span className="text-stone-400">({t.count})</span></span>
                                     <span className="font-semibold text-stone-700">{t.rev.toFixed(2)} ₼</span>
@@ -3754,7 +3821,7 @@ function AdminPageContent() {
 
               </div>
 
-              {paidOrders.length === 0 && (
+              {report.orders === 0 && (
                 <div className="text-center py-16 text-stone-500">
                   <TrendingUp className="w-12 h-12 mx-auto mb-3 opacity-30" />
                   <p className="text-sm">Hələlik heç bir ödəniş yoxdur</p>

@@ -11,6 +11,10 @@
  *   // A monyo.az menu works the same way
  *   npm run menu-images -- --company cinar --url "https://monyo.az/v4/?r=cinarrestoran"
  *
+ *   // Clopos turns scripts away (403) since 2026-12: open the menu in Chrome,
+ *   // save the picture list with the menu extension (npm run extension), then
+ *   npm run menu-images -- --company gradus-pub --pictures ~/Downloads/graduspub1-pictures-2026-12-11.json
+ *
  *   // So do menu.ps.me and a restaurant's own site with schema.org Product data
  *   npm run menu-images -- --company odessa-doner --url https://odessadoner.com/menu
  *
@@ -27,7 +31,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createClient } from '@supabase/supabase-js';
-import { applyRenames, matchPictures, menuPageUrl, parseMenuPage, pictureStoragePath } from '@/lib/menu-images';
+import { applyRenames, matchPictures, menuPageUrl, parseMenuPage, pictureStoragePath, readPictureList, type PagePicture } from '@/lib/menu-images';
 import { PICTURE_CACHE } from '@/lib/shrink-picture';
 import { shrinkPictureBuffer } from '@/lib/shrink-picture-node';
 
@@ -43,8 +47,9 @@ function fail(msg: string): never { console.error(msg); process.exit(1); }
 async function main() {
   const slug = arg('--company');
   const pageUrl = arg('--url');
+  const pictureFile = arg('--pictures');
   const upload = has('--upload');
-  if (!slug || !pageUrl) fail('Usage: npm run menu-images -- --company <slug> --url <menu page> [--upload] [--replace] [--production]');
+  if (!slug || (!pageUrl && !pictureFile)) fail('Usage: npm run menu-images -- --company <slug> (--url <menu page> | --pictures <list from the menu extension>) [--upload] [--replace] [--production]');
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -63,14 +68,21 @@ async function main() {
     .from('menu_items').select('id, name, image').eq('company_id', company.id);
   if (pErr || !products) fail(`Menu read failed: ${pErr?.message}`);
 
-  const menuUrl = menuPageUrl(pageUrl);
-  const res = await fetch(menuUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } });
-  if (!res.ok) fail(`Menu page answered ${res.status}.`);
+  let pictures: PagePicture[];
+  if (pictureFile) {
+    if (!fs.existsSync(pictureFile)) fail(`File not found: ${pictureFile}`);
+    try { pictures = readPictureList(fs.readFileSync(pictureFile, 'utf-8')); } catch (e) { fail((e as Error).message); }
+  } else {
+    const menuUrl = menuPageUrl(pageUrl!);
+    const res = await fetch(menuUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+    if (!res.ok) fail(`Menu page answered ${res.status}.${res.status === 403 ? ' The site turns scripts away: save the picture list with the menu extension and use --pictures <file>.' : ''}`);
+    pictures = parseMenuPage(await res.text(), menuUrl);
+  }
   const configPath = path.join(__dirname, 'configs', `${slug}.json`);
   const renames: [string, string][] = fs.existsSync(configPath)
     ? JSON.parse(fs.readFileSync(configPath, 'utf-8')).rename ?? []
     : [];
-  const page = parseMenuPage(await res.text(), menuUrl).map(p => ({ ...p, name: applyRenames(p.name, renames) }));
+  const page = pictures.map(p => ({ ...p, name: applyRenames(p.name, renames) }));
   if (page.length === 0) fail('No products found on the page. Is it a Clopos …/products or monyo.az/v4/?r=… page?');
 
   const m = matchPictures(products, page, { replace: has('--replace') });

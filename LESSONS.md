@@ -150,6 +150,14 @@ Guard: `tests/return-money.test.ts` ("tillFetch is only used for what the till h
 Latte Art, 2026-10-09: Kart would not take a click until the payment sheet was reopened.
 Guard: `lib/exe-focus`, `tests/exe-focus.test.ts`
 
+**Does something the browser gives for free (right click, paste, back) also exist in the exe?**
+Till setup, 2026-12-12: right click did nothing in the exe, so the till link could only be pasted with Ctrl+V.
+Guard: `tests/exe-paste.test.ts`
+
+**If an update stops halfway, what is left on the customer's PC: icon, files, settings?**
+Customers, 2026-12-12: after an exe update the desktop icon was sometimes gone; an update never makes it again, only keeps the old one.
+Guard: `tests/desktop-shortcut.test.ts`
+
 **Can every printer be connected the ways the hardware comes: USB and LAN?**
 Customer, 2026-10-30: the sexes printed by IP, but the exe's receipt printer was USB only.
 Guard: `tests/android-print.test.ts` ("the exe")
@@ -295,6 +303,14 @@ discount, in parts, and when the sale is deleted later, or restored and deleted 
 Review of Qaytarma, 2026-11-24: 2.00 paid gave back 2.01, and deleting a returned sale put its goods into stock twice. Customer, 2026-11-27: each restore + delete gave back 4, then 8, then 12.
 Guard: `tests/return-money.test.ts`, `tests-db/returns.test.ts`, `tests/sale-void-once.test.ts`, `tests-db/stock.test.ts`
 
+**When a paid period is extended late, does it start where the old one ended, or today?**
+Superadmin, 2026-12-12: an abunəlik that ended on the 5th, paid on the 10th, got 1 ay from the 10th: five free days.
+Guard: `extendExpiry`, `tests/subscription.test.ts`
+
+**Does a warning stop warning once the problem gets old?**
+Superadmin, 2026-12-12: Şaurma had no orders since 23 Nov; Hesabat only warned for 1–8 days, so on 9 Dec it said nothing.
+Guard: `tests/health-report.test.ts`
+
 **Can this box take more than the bill, and where does the extra go?**
 İXLAS CAFE, 2026-11-01: 6.01 by card on a 6.00 bill was booked as card income; cash gives change, a card does not.
 Guard: `cardOverBill`, `tests/pay-split.test.ts`
@@ -365,6 +381,11 @@ at what it became?**
 Natiq, 2026-11-23: deleting a paid order from admin, even an old one, printed LƏĞV in the kitchen.
 Guard: `tests/cancel-slip-closed-order.test.ts`, `tests-db/printing.test.ts`
 
+**Is it still fast on the biggest restaurant, logged in as its owner? Does a
+row rule call a function once per row?**
+İXLAS CAFE copy, 2026-12-15: 6 months of Statistika took 5.2 s (limit 8 s) because the orders rules asked "whose company?" per row.
+Guard: `tests/orders-rls-once.test.ts`
+
 ## 5. Screens
 
 **Does anything open inside a box that cuts off what sticks out (a card, a list
@@ -406,6 +427,10 @@ Guard: `tests/paper.test.ts` ("every line of a paper is drawn")
 **Who reads this text: staff or the guest? Does it reach only them?**
 Natiq, 2026-11-22: the seller's Şərh for the cook ("az duzlu") printed on the customer receipt and bill.
 Guard: `tests/paper.test.ts` ("a dish's Şərh stays off the guest's paper")
+
+**When two buttons lead to the same thing, do both do the same thing?**
+MY WAY, 2026-12-13: tapping the red table 8 made a second order beside the open №223 instead of adding to it, as Düzəliş does; the dish went to the kitchen twice.
+Guard: `tests/table-tap.test.ts`
 
 ## 6. Before shipping, try it like a restaurant would
 
