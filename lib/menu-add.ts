@@ -23,6 +23,11 @@ export type NewItemInput = {
   setsLoaded: boolean;
   modifiersLoaded: boolean;
   barcodesLoaded: boolean;
+  /** Whether this database has Çəki ilə satılır and Yeməyin tərkibi. A new item
+   *  left undefined there was opened in Düzəlt as "not read", and a tick or a
+   *  text typed on it was not saved until the page was reloaded. */
+  weightLoaded?: boolean;
+  ingredientsLoaded?: boolean;
 };
 
 /** The price typed, rounded to qəpik; null when it is no price. A comma is a
@@ -50,6 +55,9 @@ export function newMenuItem(input: NewItemInput, id: string = crypto.randomUUID(
     // undefined) lets Düzəlt show Növ and the set contents without a refresh.
     setItems: input.setsLoaded ? [] : undefined,
     modifierGroupIds: input.modifiersLoaded ? [] : undefined,
+    // Not by weight and no text yet, the same way: an answer, not "not read".
+    ...(input.weightLoaded ? { byWeight: false } : {}),
+    ...(input.ingredientsLoaded ? { ingredients: null } : {}),
   };
 }
 

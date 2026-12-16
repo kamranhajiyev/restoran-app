@@ -1968,7 +1968,7 @@ function AdminPageContent() {
 
   function submitQuickAdd(cat: string) {
     if (quickAdd.cat !== cat) return;
-    const item = newMenuItem({ name: quickAdd.name, price: quickAdd.price, category: cat, kindFilter, isShop, setsLoaded, modifiersLoaded, barcodesLoaded });
+    const item = newMenuItem({ name: quickAdd.name, price: quickAdd.price, category: cat, kindFilter, isShop, setsLoaded, modifiersLoaded, barcodesLoaded, weightLoaded, ingredientsLoaded });
     if (!item) return;
     const updated = [...menu, item];
     setMenu(updated);
@@ -1988,7 +1988,7 @@ function AdminPageContent() {
   const addWinBarcodeOwner = addWin && isShop && barcodesLoaded ? barcodeOwner(menu, addWin.barcode, { itemId: null }) : null;
   function submitAddWindow() {
     if (!addWin || addWinBarcodeOwner) return;
-    const item = newMenuItem({ name: addWin.name, price: addWin.price, category: addWin.cat, barcode: addWin.barcode, kindFilter, isShop, setsLoaded, modifiersLoaded, barcodesLoaded });
+    const item = newMenuItem({ name: addWin.name, price: addWin.price, category: addWin.cat, barcode: addWin.barcode, kindFilter, isShop, setsLoaded, modifiersLoaded, barcodesLoaded, weightLoaded, ingredientsLoaded });
     if (!item) return;
     const updated = [...menu, item];
     setMenu(updated);
