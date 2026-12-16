@@ -12,6 +12,7 @@ import { useRouter } from 'next/navigation';
 import { Bell, CircleCheck, Check, Settings } from 'lucide-react';
 import { getSession, logout, validateSession, loginAfterCheck, clearLocalSession, homeFor } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
+import { isByWeight, qtyLabel } from '@/lib/weight';
 import {
   setCompanyContext, fetchMenuOrNull, fetchOrdersOrNull, fetchStationsOrNull, fetchTables, fetchHalls,
   fetchStationReadyOrNull, markStationReady, unmarkStationReady, StationReady,
@@ -678,7 +679,8 @@ function StationCard({
                   <span className={`shrink-0 min-w-[1.9em] text-center rounded-lg px-[0.25em] py-[0.1em] text-[1.15em] font-bold tabular-nums leading-snug ${
                     item.removedAt ? 'bg-stone-200 text-stone-400' : 'bg-stone-800 text-white'
                   }`}>
-                    {item.quantity}
+                    {/* A weighed dish shows its weight: "0.35 kq", not "0.35". */}
+                    {isByWeight(item) ? qtyLabel(item.quantity, true) : item.quantity}
                   </span>
                   <span className={`leading-snug ${item.removedAt ? 'line-through text-stone-400' : 'font-semibold'}`}>
                     {item.menuItem.name}

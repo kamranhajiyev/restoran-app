@@ -533,6 +533,8 @@ export async function printKitchenNow(t: KitchenTicket): Promise<OrderItem[]> {
       items: lines
         .map(({ line }) => ({
           name: line.menuItem.name, qty: line.quantity, modifiers: line.modifiers ?? null,
+          // A weighed dish prints "0.35 kq", not "0.35x" (lib/weight ticketQty).
+          ...(line.menuItem.byWeight && !line.inSet ? { kg: true } : {}),
           ...(line.inSet ? { set: line.inSet.name, setQty: line.inSet.qty, setKey: line.inSet.key } : {}),
         }))
         .sort((a, b) => a.name.localeCompare(b.name)),

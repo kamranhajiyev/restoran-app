@@ -19,6 +19,9 @@ export interface ServiceCharge {
 
 export const NO_SERVICE_CHARGE: ServiceCharge = { on: false, percent: 0, typeIds: ['masa'] };
 
+// Relative: the exe's offline store reads money through here too.
+import { lineMoney } from './weight';
+
 const round = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 /** The charge on dishes worth `subtotal`, rounded to the qəpik. */
@@ -49,7 +52,8 @@ export function newOrderTypeId(picked: { id: string } | null, flow: 'masa' | 'ta
 
 /** The dishes, not counting lines taken off. */
 export function dishesTotal(items: { menuItem: { price: number }; quantity: number }[]): number {
-  return round(items.reduce((s, oi) => s + oi.menuItem.price * oi.quantity, 0));
+  // Each line to the qəpik first (lib/weight lineMoney), as the screen and the paper show it.
+  return round(items.reduce((s, oi) => s + lineMoney(oi.menuItem.price, oi.quantity), 0));
 }
 
 /** What a cart comes to before any discount: the dishes (dishesTotal) and their

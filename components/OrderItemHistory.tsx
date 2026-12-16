@@ -3,6 +3,7 @@
 import { itemBatches } from '@/lib/order-items';
 import { Order, OrderItem } from '@/types';
 import { formatTime } from '@/lib/dates';
+import { isByWeight, lineMoney, qtyLabel } from '@/lib/weight';
 
 // The order's item list read as a history rather than a snapshot: what was ordered
 // first, what was added later and when, and what was taken off — struck through and
@@ -55,7 +56,7 @@ export default function OrderItemHistory({ order, tz, isItemReady, showMenuPrice
                   {oi.menuItem.name}
                   {oi.modifiers && <span className="text-xs ml-1">({oi.modifiers})</span>}
                 </span>
-                <span className="mx-4 line-through">{oi.quantity} əd</span>
+                <span className="mx-4 line-through">{qtyLabel(oi.quantity, isByWeight(oi))}</span>
                 <span className="text-[11px] whitespace-nowrap self-center">
                   {time(oi.removedAt)}{oi.removedBy ? ` · ${oi.removedBy}` : ''}
                 </span>
@@ -71,12 +72,12 @@ export default function OrderItemHistory({ order, tz, isItemReady, showMenuPrice
                   {oi.menuItem.name}
                   {oi.modifiers && <span className="text-xs text-primary-600 ml-1">({oi.modifiers})</span>}
                 </span>
-                <span className={`mx-4 ${isItemReady?.(oi) ? 'text-green-600' : 'text-stone-500'}`}>{oi.quantity} əd</span>
+                <span className={`mx-4 ${isItemReady?.(oi) ? 'text-green-600' : 'text-stone-500'}`}>{qtyLabel(oi.quantity, isByWeight(oi))}</span>
                 <span className="font-medium">
                   {showMenuPrice && oi.menuPrice != null && oi.menuPrice !== oi.menuItem.price && (
                     <span className="text-xs text-stone-400 line-through mr-1">{(oi.menuPrice * oi.quantity).toFixed(2)}</span>
                   )}
-                  {(oi.menuItem.price * oi.quantity).toFixed(2)} ₼
+                  {lineMoney(oi.menuItem.price, oi.quantity).toFixed(2)} ₼
                 </span>
               </div>
             )

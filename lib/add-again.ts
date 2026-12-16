@@ -1,4 +1,5 @@
 import type { MenuItem, OrderItem, SelectedModifier } from '@/types';
+import { isByWeight, roundQty } from './weight';
 
 // The "+" beside a line already on the order adds one more of it to the new
 // batch — the same as finding it in the menu and tapping it again. The line
@@ -34,7 +35,7 @@ export function addAgainLine(oi: OrderItem, menu: MenuItem[]): {
 // Removing one and adding one new would send the kitchen a cancel slip and a
 // fresh ticket for the same dish; nothing new is added until nothing is waiting.
 export function takeBackOne(staged: Record<string, number>, id: string): Record<string, number> {
-  const n = (staged[id] ?? 0) - 1;
+  const n = roundQty((staged[id] ?? 0) - 1);
   const next = { ...staged };
   if (n > 0) next[id] = n; else delete next[id];
   return next;
@@ -68,13 +69,15 @@ export function mergeLines(existing: OrderItem[], cart: OrderItem[], staged: Rec
   for (const oi of existing) {
     const line = lines.find(l => sameDish(l.item, oi) && l.item.menuItem.price === oi.menuItem.price);
     const off = oi.id ? staged[oi.id] ?? 0 : 0;
-    if (line) { line.rows.push(oi); line.quantity += oi.quantity; line.off += off; }
+    if (line) { line.rows.push(oi); line.quantity = roundQty(line.quantity + oi.quantity); line.off = roundQty(line.off + off); }
     else lines.push({ item: oi, rows: [oi], quantity: oi.quantity, off, added: [], newSizes: [] });
   }
   // A dish re-priced between batches is two lines; the new units go on the first.
   const extra: OrderItem[] = [];
   for (const ci of cart) {
-    const line = lines.find(l => sameDish(l.item, ci));
+    // A weighed dish added again is its own weight, typed on its own line: it
+    // sits under the dish as a new size does, never folded into "+1".
+    const line = isByWeight(ci) ? undefined : lines.find(l => sameDish(l.item, ci));
     if (line) { line.added.push(ci); continue; }
     // Fanta 2 L on an order that has Fanta 0.5 L sits right under it, so every
     // Fanta reads together; YENİ is left for products not on the order at all.

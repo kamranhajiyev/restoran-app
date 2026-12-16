@@ -53,6 +53,7 @@ import TillLink from '@/components/TillLink';
 import { CartItems } from '@/components/seller/CartItems';
 import { setCartLineNote } from '@/lib/item-note';
 import { addAgainLine, submitButton, takeBackOne } from '@/lib/add-again';
+import { cartCount as countCart, cartLineKey, isByWeight, qtyLabel, roundQty, lineMoney, soldLabel, stepDown, takeOffStep, weighedItem } from '@/lib/weight';
 import { OrderRow, ORDER_GRID } from '@/components/seller/OrderRow';
 import { PrintMissedBanner } from '@/components/seller/PrintMissedBanner';
 import { MISSED_GRACE_MS, dueMissed, keepDismissed, loadDismissed, printWarnings, saveDismissed, settleMissed } from '@/lib/print-failed';
@@ -526,6 +527,8 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
   const [courierCashInput, setCourierCashInput] = useState('');
   const [courierBusy, setCourierBusy]       = useState(false);
   const [cart, setCart]                     = useState<OrderItem[]>([]);
+  // The weighed cart line whose weight box opens by itself (lib/weight cartLineKey).
+  const [weighLine, setWeighLine]           = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState('');
   const [note, setNote]                     = useState('');
   // "Mətbəxə çap et". Back to on after every order, so an untick meant for one
@@ -1937,10 +1940,20 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
     setCart(prev => {
       const ex = prev.find(ci => sameCartLine(ci, item.id, mods, price));
       if (ex) return prev.map(ci =>
-        sameCartLine(ci, item.id, mods, price) ? { ...ci, quantity: ci.quantity + 1 } : ci
+        sameCartLine(ci, item.id, mods, price) ? { ...ci, quantity: roundQty(ci.quantity + 1) } : ci
       );
       return [...prev, { menuItem: priced, quantity: 1, modifiers: mods, variantId, modifiersDetail, ...(menuPrice !== undefined ? { menuPrice } : {}) }];
     });
+    // A weighed dish goes in at 1 kq with its number open, so the cashier types
+    // the weight straight away (0,350): one tap and the scale's figure.
+    if (item.byWeight) setWeighLine(cartLineKey(item.id, mods, price));
+  }
+
+  // The weight typed on a cart line (lib/weight): it replaces the quantity.
+  function setCartLineQty(line: OrderItem, qty: number) {
+    setCart(prev => prev.map(ci =>
+      sameCartLine(ci, line.menuItem.id, line.modifiers, line.menuItem.price) ? { ...ci, quantity: roundQty(qty) } : ci
+    ));
   }
 
   // "+" on a line already in the cart: one more of that line, at its price.
@@ -1953,7 +1966,7 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
       if (sold) { addFromSale(sold); return; }
     }
     setCart(prev => prev.map(ci =>
-      sameCartLine(ci, item.id, mods, item.price) ? { ...ci, quantity: ci.quantity + 1 } : ci
+      sameCartLine(ci, item.id, mods, item.price) ? { ...ci, quantity: roundQty(ci.quantity + 1) } : ci
     ));
   }
 
@@ -1972,9 +1985,11 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
     setCart(prev => {
       const ex = prev.find(ci => sameCartLine(ci, itemId, mods, price));
       if (!ex) return prev;
-      if (ex.quantity === 1) return prev.filter(ci => !sameCartLine(ci, itemId, mods, price));
+      // 1 kq less on a weighed line; under 1 kq (0.35) it comes off whole.
+      const next = stepDown(ex.quantity);
+      if (next <= 0) return prev.filter(ci => !sameCartLine(ci, itemId, mods, price));
       return prev.map(ci =>
-        sameCartLine(ci, itemId, mods, price) ? { ...ci, quantity: ci.quantity - 1 } : ci
+        sameCartLine(ci, itemId, mods, price) ? { ...ci, quantity: next } : ci
       );
     });
   }
@@ -2056,13 +2071,15 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
   // A product off the receipt: at the price paid, never more than is left.
   function addFromSale(line: SaleForReturn['lines'][number]) {
     const inCart = cart.filter(c => c.menuItem.id === line.menuItemId && (c.variantId ?? null) === line.variantId).reduce((n, c) => n + c.quantity, 0);
-    if (inCart >= line.left) { showAlert(`${line.name}: qəbzdə ${line.left} əd qaytarıla bilər.`); return; }
     const known = menu.find(m => m.id === line.menuItemId);
+    if (inCart >= line.left) { showAlert(`${line.name}: qəbzdə ${qtyLabel(line.left, known?.byWeight)} qaytarıla bilər.`); return; }
+    // One piece, or 1 kq, but never more than the receipt has left (0.35 kq).
+    const step = takeOffStep(roundQty(line.left - inCart));
     setCart(prev => {
       const k = prev.findIndex(c => c.menuItem.id === line.menuItemId && (c.variantId ?? null) === line.variantId);
-      if (k >= 0) return prev.map((c, i) => i === k ? { ...c, quantity: c.quantity + 1 } : c);
+      if (k >= 0) return prev.map((c, i) => i === k ? { ...c, quantity: roundQty(c.quantity + step) } : c);
       const item = { ...(known ?? { category: '', available: true }), id: line.menuItemId, name: line.name, price: line.price } as MenuItem;
-      return [...prev, { menuItem: item, quantity: 1, ...(line.variantId ? { variantId: line.variantId } : {}) }];
+      return [...prev, { menuItem: item, quantity: step, ...(line.variantId ? { variantId: line.variantId } : {}) }];
     });
   }
 
@@ -2175,7 +2192,7 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
             <p className="text-xs text-stone-500">Qiymət — müştəri başqa qiymətə alıbsa dəyişin:</p>
             {cart.map((oi, idx) => (
               <div key={idx} className="flex items-center gap-2 text-sm">
-                <span className="flex-1 truncate text-stone-700">{oi.menuItem.name} × {oi.quantity}</span>
+                <span className="flex-1 truncate text-stone-700">{oi.menuItem.name} × {isByWeight(oi) ? qtyLabel(oi.quantity, true) : oi.quantity}</span>
                 <input type="number" step="0.01" min="0" value={oi.menuItem.price}
                   onChange={e => { const v = Math.max(0, parseFloat(e.target.value) || 0); setCart(c => c.map((x, k) => k === idx ? { ...x, menuItem: { ...x.menuItem, price: v } } : x)); }}
                   className="w-20 border border-stone-200 rounded-lg px-2 py-1 text-sm text-right tabular-nums" />
@@ -2763,7 +2780,8 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
     // Read again: other taps may have landed while the question was open.
     const now = pendingRemovalsRef.current[oi.id] ?? 0;
     if (now >= oi.quantity) return;
-    updatePendingRemovals(p => ({ ...p, [oi.id!]: now + 1 }));
+    // One piece, or 1 kq, never more than is left: 0.35 kq comes off as 0.35.
+    updatePendingRemovals(p => ({ ...p, [oi.id!]: roundQty(now + takeOffStep(oi.quantity - now)) }));
   }
 
   function takeBackOneRemoval(oi: OrderItem) {
@@ -2792,7 +2810,7 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
       const oi = order.items.find(x => x.id === itemId);
       if (!oi) continue;                        // line vanished under us; the refresh below settles it
       // The ghost's id is chosen here so the struck-through line on screen is the server's row.
-      batch.push({ oi, count, newQty: Math.max(0, oi.quantity - count), ghostId: crypto.randomUUID() });
+      batch.push({ oi, count, newQty: Math.max(0, roundQty(oi.quantity - count)), ghostId: crypto.randomUUID() });
     }
     if (batch.length === 0) { updatePendingRemovals({}); refreshOrders(); return true; }
     setRemoving(true);
@@ -3711,7 +3729,8 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
   }
 
   const cartTotal   = dishesTotal(cart);
-  const cartCount   = cart.reduce((s, ci) => s + ci.quantity, 0);
+  // A weighed line counts as one thing, not as 0.35 (lib/weight).
+  const cartCount   = countCart(cart);
   const appendOrder = appendOrderId ? orders.find(o => o.id === appendOrderId) ?? null : null;
   // The type this cart is priced under: the open order's when adding to one,
   // otherwise the card the new order was started from.
@@ -4589,8 +4608,8 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
                                       {oi.menuItem.name}
                                       {oi.modifiers && <span className="text-xs text-primary-600 ml-1 wrap-anywhere">({oi.modifiers})</span>}
                                     </span>
-                                    <span className="text-stone-500 mx-4">{oi.quantity} əd</span>
-                                    <span className="font-medium">{(oi.menuItem.price * oi.quantity).toFixed(2)} ₼</span>
+                                    <span className="text-stone-500 mx-4">{qtyLabel(oi.quantity, isByWeight(oi))}</span>
+                                    <span className="font-medium">{lineMoney(oi.menuItem.price, oi.quantity).toFixed(2)} ₼</span>
                                   </div>
                                 ))}
                               </div>
@@ -5242,7 +5261,7 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
                   style={{ paddingBottom: cartCount > 0 ? '5.5rem' : '0.75rem' }}
                 >
                   {filtered.map(item => {
-                    const inCart = cart.filter(ci => ci.menuItem.id === item.id).reduce((s, ci) => s + ci.quantity, 0);
+                    const inCart = countCart(cart.filter(ci => ci.menuItem.id === item.id));
                     return (
                       <div key={item.id} className="bg-white rounded-2xl shadow-sm border border-transparent hover:border-primary-200 transition-all relative overflow-hidden">
                         <button
@@ -5258,7 +5277,7 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
                           }
                           <div className="p-2.5">
                             <p className="text-sm font-medium text-stone-800 leading-tight">{item.name}</p>
-                            <p className="text-primary-700 font-bold text-sm mt-0.5">{typedPrice(item.price, activeChange).toFixed(2)} ₼</p>
+                            <p className="text-primary-700 font-bold text-sm mt-0.5">{typedPrice(item.price, activeChange).toFixed(2)} ₼{item.byWeight && <span className="font-medium text-primary-600"> / kq</span>}</p>
                             {/* Below the owner's limit: a warning, never a block. A product
                                 with sizes says which one is low. */}
                             {(() => {
@@ -5303,10 +5322,10 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
                     last line; once the list reaches the bottom it scrolls and the footer stays put. */}
                 <div className="min-h-0 overflow-y-auto px-4 py-3">
                   {appendOrder
-                    ? <CartItems cart={cart} existingItems={appendOrder.items} removedItems={appendOrder.removedItems} addToCart={addCartLineAgain} removeFromCart={removeFromCart} onSetNote={lineNote} onDecrementExisting={oi => handleDecrementItem(appendOrder, oi)} addAgain={addAgainFor} onTakeBackOne={takeBackOneRemoval} pendingRemovals={pendingRemovals} removing={removing} />
+                    ? <CartItems cart={cart} existingItems={appendOrder.items} removedItems={appendOrder.removedItems} addToCart={addCartLineAgain} removeFromCart={removeFromCart} onSetNote={lineNote} onSetQty={setCartLineQty} weighLine={weighLine} onWeighed={() => setWeighLine(null)} onDecrementExisting={oi => handleDecrementItem(appendOrder, oi)} addAgain={addAgainFor} onTakeBackOne={takeBackOneRemoval} pendingRemovals={pendingRemovals} removing={removing} />
                     : cart.length === 0
                     ? <p className="text-center text-stone-500 text-sm py-8">Boşdur</p>
-                    : <CartItems cart={cart} addToCart={addCartLineAgain} removeFromCart={removeFromCart} onSetNote={lineNote} />
+                    : <CartItems cart={cart} addToCart={addCartLineAgain} removeFromCart={removeFromCart} onSetNote={lineNote} onSetQty={setCartLineQty} weighLine={weighLine} onWeighed={() => setWeighLine(null)} />
                   }
                 </div>
                 <div className="px-4 py-3 border-t space-y-3">
@@ -5341,7 +5360,7 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
                     className="pointer-events-auto w-full bg-primary-800 text-white rounded-2xl py-3.5 flex items-center justify-between px-5 shadow-lg active:scale-95 transition-transform"
                   >
                     {(() => {
-                      const barCount = cartCount > 0 ? cartCount : appendOrder ? appendOrder.items.reduce((s, oi) => s + oi.quantity, 0) : 0;
+                      const barCount = cartCount > 0 ? cartCount : appendOrder ? countCart(appendOrder.items) : 0;
                       const barTotal = cartCount > 0 ? cartToPay(cartTotal, cartCharge) : appendOrder ? cartToPay(dishesTotal(appendOrder.items), orderServiceCharge(appendOrder)) : 0;
                       return (
                         <>
@@ -5422,10 +5441,10 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
             </div>
             <div className="flex-1 overflow-y-auto px-4 py-3">
               {appendOrder
-                ? <CartItems cart={cart} existingItems={appendOrder.items} removedItems={appendOrder.removedItems} addToCart={addCartLineAgain} removeFromCart={removeFromCart} onSetNote={lineNote} onDecrementExisting={oi => handleDecrementItem(appendOrder, oi)} addAgain={addAgainFor} onTakeBackOne={takeBackOneRemoval} pendingRemovals={pendingRemovals} removing={removing} />
+                ? <CartItems cart={cart} existingItems={appendOrder.items} removedItems={appendOrder.removedItems} addToCart={addCartLineAgain} removeFromCart={removeFromCart} onSetNote={lineNote} onSetQty={setCartLineQty} weighLine={weighLine} onWeighed={() => setWeighLine(null)} onDecrementExisting={oi => handleDecrementItem(appendOrder, oi)} addAgain={addAgainFor} onTakeBackOne={takeBackOneRemoval} pendingRemovals={pendingRemovals} removing={removing} />
                 : cart.length === 0
                 ? <p className="text-center text-stone-500 text-sm py-8">Boşdur</p>
-                : <CartItems cart={cart} addToCart={addCartLineAgain} removeFromCart={removeFromCart} onSetNote={lineNote} />
+                : <CartItems cart={cart} addToCart={addCartLineAgain} removeFromCart={removeFromCart} onSetNote={lineNote} onSetQty={setCartLineQty} weighLine={weighLine} onWeighed={() => setWeighLine(null)} />
               }
             </div>
             <div className="px-4 py-4 border-t space-y-3 bg-white shrink-0">
@@ -5534,13 +5553,13 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
                 <div key={s.id} className="py-2 border-b border-stone-100 last:border-0">
                   <div className="flex items-baseline gap-3">
                     <span className="flex-1 min-w-0 break-words text-sm text-stone-800">{s.name}</span>
-                    <span className="text-sm text-stone-600 whitespace-nowrap">{s.qty} ədəd</span>
+                    <span className="text-sm text-stone-600 whitespace-nowrap">{soldLabel(s.qty, weighedItem(menu, s.id))}</span>
                     <span className="w-20 text-right text-sm font-semibold text-stone-800 whitespace-nowrap">{s.rev.toFixed(2)} ₼</span>
                   </div>
                   {shownSizes(menu, s).map(z => (
                     <div key={z.name} className="flex items-baseline gap-3 pl-3 text-xs text-stone-500">
                       <span className="flex-1 min-w-0 break-words">{z.name}</span>
-                      <span className="whitespace-nowrap">{z.qty} ədəd</span>
+                      <span className="whitespace-nowrap">{soldLabel(z.qty, weighedItem(menu, s.id))}</span>
                       <span className="w-20 text-right whitespace-nowrap">{z.rev.toFixed(2)} ₼</span>
                     </div>
                   ))}
@@ -5930,10 +5949,10 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
                 {payingOrder.items.map((oi, i) => (
                   <li key={i} className="flex justify-between text-stone-700">
                     <div>
-                      <span>{oi.menuItem.name} × {oi.quantity}</span>
+                      <span>{oi.menuItem.name} × {isByWeight(oi) ? qtyLabel(oi.quantity, true) : oi.quantity}</span>
                       {oi.modifiers && <p className="text-xs text-primary-600 wrap-anywhere">{oi.modifiers}</p>}
                     </div>
-                    <span className="shrink-0 ml-2">{(oi.menuItem.price * oi.quantity).toFixed(2)} ₼</span>
+                    <span className="shrink-0 ml-2">{lineMoney(oi.menuItem.price, oi.quantity).toFixed(2)} ₼</span>
                   </li>
                 ))}
               </ul>

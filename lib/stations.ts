@@ -61,7 +61,8 @@ export function prepLines(
       item: {
         ...item,
         id: item.id ? `${item.id}:${n}` : undefined,
-        menuItem: { ...inside, name: `${inside.name}${size ? ` · ${size.name}` : ''}` },
+        // A set is sold by the piece, so its parts never read as kq.
+        menuItem: { ...inside, byWeight: undefined, name: `${inside.name}${size ? ` · ${size.name}` : ''}` },
         quantity: item.quantity * Math.max(1, p.qty),
         inSet: { name: item.menuItem.name, qty: item.quantity, key: item.id ?? `${item.menuItem.id}|${item.modifiers ?? ''}` },
       },

@@ -21,6 +21,10 @@ export async function GET(req: NextRequest) {
   // 20261111_menu_barcode.sql must still hand the till its menu.
   const { data: codes } = await db.from('menu_items').select('id, barcode').eq('company_id', companyId);
   const barcodeOf = new Map((codes ?? []).map((c: { id: string; barcode: string | null }) => [c.id, c.barcode]));
+  // Çəki ilə satılır (lib/weight), read on its own for the same reason:
+  // 20261127_sell_by_weight.sql may not be on this database yet.
+  const { data: weighed } = await db.from('menu_items').select('id').eq('company_id', companyId).eq('by_weight', true);
+  const byWeight = new Set((weighed ?? []).map((w: { id: string }) => w.id));
 
   // Which reusable modifier sets each item offers. Scoped through the group's
   // company_id so one company can never see another's links.
@@ -50,6 +54,7 @@ export async function GET(req: NextRequest) {
     // A set's parts, so the exe and APK send each to its own sex (lib/stations prepLines).
     setItems: Array.isArray(r.set_items) && r.set_items.length > 0 ? r.set_items : undefined,
     modifierGroupIds: byItem.get(r.id as string) ?? [],
+    ...(byWeight.has(r.id as string) ? { byWeight: true } : {}),
   }));
 
   return Response.json({ items });

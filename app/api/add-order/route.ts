@@ -125,6 +125,8 @@ export async function POST(req: NextRequest) {
       // Already includes every selected modifier's price.
       menu_item_price: Number(oi.menuItem.price),
       quantity: Number(oi.quantity),
+      // Çəki ilə satılır as it was when sold (lib/weight): a fraction needs it.
+      by_weight: !!oi.menuItem.byWeight,
       modifiers: oi.modifiers ?? null,
       modifiers_detail: oi.modifiersDetail ?? null,
       variant_id: oi.variantId ?? null,

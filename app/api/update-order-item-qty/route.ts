@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { createServerClient, verifySellerToken } from '@/lib/supabase-server';
 import { claim, idempotencyKey } from '@/lib/idempotency';
 import { refusal } from '@/lib/order-rules';
+import { roundQty } from '@/lib/weight';
 
 // Public terminal: change the quantity of one line on an open (unpaid) order. Token-gated; scoped
 // to the order and company so a stale/forged token or wrong company can't touch it. A quantity of
@@ -53,7 +54,7 @@ export async function POST(req: NextRequest) {
 
   const { data: row, error: readErr } = await db
     .from('order_items')
-    .select('menu_item_id, menu_item_name, menu_item_price, modifiers, modifiers_detail, variant_id, quantity, no_print')
+    .select('menu_item_id, menu_item_name, menu_item_price, modifiers, modifiers_detail, variant_id, quantity, no_print, by_weight')
     .eq('id', orderItemId).eq('order_id', orderId)
     .single();
   if (readErr || !row) return Response.json({ ok: false }, { status: 404 });
@@ -65,7 +66,7 @@ export async function POST(req: NextRequest) {
   // A partial decrement records what was taken away: a ghost row, already removed,
   // carrying only the difference. It is what gets struck through on the card and
   // what the kitchen's "cancel 1 Cola" slip prints.
-  const removedQty = row.quantity - quantity;
+  const removedQty = roundQty(Number(row.quantity) - quantity);
   if (removedQty > 0) {
     const { error: ghostErr } = await db.from('order_items').insert({
       order_id: orderId,
@@ -77,6 +78,8 @@ export async function POST(req: NextRequest) {
       variant_id: row.variant_id,
       // A line the kitchen never got must not come back as a cancel slip.
       no_print: row.no_print,
+      // A weighed line's ghost holds a fraction too (lib/weight).
+      by_weight: row.by_weight,
       quantity: removedQty,
       removed_at: now,
       removed_by: by,

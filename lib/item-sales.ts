@@ -12,6 +12,7 @@ import { orderServiceCharge } from './service-charge';
 import { WIDTH } from './escpos';
 import type { Line } from './raster';
 import { formatDate } from './dates';
+import { lineMoney, roundQty, soldMark, weighedItem } from './weight';
 import type { SaleReturn } from './returns';
 
 export type Sale = { qty: number; rev: number };
@@ -37,7 +38,7 @@ export function itemSales(orders: Order[]): ItemSales {
     const paid = orderTotal(o);
     service += charge;
     total += paid;
-    const gross = o.items.reduce((s, i) => s + i.menuItem.price * i.quantity, 0);
+    const gross = o.items.reduce((s, i) => s + lineMoney(i.menuItem.price, i.quantity), 0);
     const ratio = gross > 0 ? (paid - charge) / gross : 1;
     for (const oi of o.items) {
       const id = oi.menuItem.id;
@@ -46,11 +47,12 @@ export function itemSales(orders: Order[]): ItemSales {
         s = { id, name: oi.menuItem.name, category: oi.menuItem.category || 'Digər', qty: 0, rev: 0, sizes: {} };
         map.set(id, s);
       }
-      const rev = oi.menuItem.price * oi.quantity * ratio;
-      s.qty += oi.quantity;
+      const rev = lineMoney(oi.menuItem.price, oi.quantity) * ratio;
+      // Weights add up to the gram (lib/weight): 0.35 + 0.42 is 0.77, not 0.7700000001.
+      s.qty = roundQty(s.qty + oi.quantity);
       s.rev += rev;
       const z = (s.sizes[oi.variantId ?? ''] ??= { qty: 0, rev: 0 });
-      z.qty += oi.quantity;
+      z.qty = roundQty(z.qty + oi.quantity);
       z.rev += rev;
     }
   }
@@ -77,10 +79,10 @@ export function itemSalesAfterReturns(r: ItemSales, returns: Pick<SaleReturn, 'l
         map.set(id, s);
       }
       const sum = r2(l.qty * l.price);
-      s.qty -= l.qty;
+      s.qty = roundQty(s.qty - l.qty);
       s.rev -= sum;
       const z = (s.sizes[l.variantId ?? ''] ??= { qty: 0, rev: 0 });
-      z.qty -= l.qty;
+      z.qty = roundQty(z.qty - l.qty);
       z.rev -= sum;
     }
   }
@@ -128,8 +130,9 @@ export function itemSalesLines(r: ItemSales, menu: MenuItem[], head: {
   if (head.shift) lines.push({ text: row('Növbə', head.shift) });
   lines.push({ text: '-'.repeat(WIDTH) });
   for (const s of r.items) {
-    lines.push({ text: row(`${s.qty} x ${s.name}`, money(s.rev)) });
-    for (const z of shownSizes(menu, s)) lines.push({ text: row(`   ${z.qty} x ${z.name}`, money(z.rev)) });
+    const kg = weighedItem(menu, s.id);
+    lines.push({ text: row(`${soldMark(s.qty, kg)} ${s.name}`, money(s.rev)) });
+    for (const z of shownSizes(menu, s)) lines.push({ text: row(`   ${soldMark(z.qty, kg)} ${z.name}`, money(z.rev)) });
   }
   lines.push({ text: '-'.repeat(WIDTH) });
   if (r.service > 0.005) lines.push({ text: row('Xidmət haqqı', money(r.service)) });

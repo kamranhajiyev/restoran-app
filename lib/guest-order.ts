@@ -19,11 +19,14 @@ export type GuestLine = { menuItemId: string; variantId?: string | null; quantit
 export type MenuRow = {
   id: string; name: string; price: number; available: boolean; qr_visible: boolean;
   variants: { id: string; name: string; price: number }[] | null;
+  /** Çəki ilə satılır (lib/weight): the guest orders whole kq. */
+  by_weight?: boolean | null;
 };
 
 export type PricedLine = {
   menu_item_id: string; menu_item_name: string; menu_item_price: number;
   quantity: number; modifiers: string | null; variant_id: string | null;
+  by_weight: boolean;
   /** The menu price, only when the order type changed it. */
   menu_price?: number;
 };
@@ -80,6 +83,7 @@ export function priceGuestLines(lines: GuestLine[], menu: MenuRow[], change: Pri
       quantity: qty,
       modifiers: variant?.name ?? null,
       variant_id: variant?.id ?? null,
+      by_weight: !!item.by_weight,
       ...(menuPrice != null ? { menu_price: menuPrice } : {}),
     });
   }

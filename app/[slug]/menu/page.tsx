@@ -8,6 +8,7 @@ import { applyBrand } from '@/lib/branding';
 import { supabase } from '@/lib/supabase';
 import { guestSetLine } from '@/lib/set-items';
 import { MenuItem, MenuItemVariant, RestaurantTable, SetPart } from '@/types';
+import { lineMoney } from '@/lib/weight';
 
 type Screen = 'menu' | 'confirm';
 
@@ -128,6 +129,8 @@ export default function CustomerMenuPage({
         // Yeməyin tərkibi (20261115_menu_ingredients.sql); absent on an older database.
         ingredients: (r.ingredients as string | null) ?? undefined,
         setItems: lt.sets[r.id as string],
+        // Çəki ilə satılır (20261127): the price is per kq; absent on an older database.
+        ...(r.by_weight ? { byWeight: true } : {}),
       }));
       // Two independent switches, both of which must be on for a customer to see it:
       // `available` (sold at all — shared with the POS) and `qr_visible` (shown on
@@ -385,7 +388,7 @@ export default function CustomerMenuPage({
                   <p className="text-xs text-primary-800 font-bold mt-1">
                     {hasVariants
                       ? `${Math.min(...item.variants!.map(v => v.price)).toFixed(2)} ₼ →`
-                      : `${item.price.toFixed(2)} ₼`}
+                      : `${item.price.toFixed(2)} ₼${item.byWeight ? ' / kq' : ''}`}
                   </p>
                   {(hasVariants || !menuOnly) && (
                     <div className="mt-2">
@@ -456,7 +459,7 @@ export default function CustomerMenuPage({
                     <button onClick={() => removeFromCart(c.menuItem.id, c.variantName)} className="w-7 h-7 rounded-lg bg-gray-100 flex items-center justify-center">
                       <Minus className="w-3.5 h-3.5" />
                     </button>
-                    <span className="w-5 text-center text-sm font-semibold">{c.quantity}</span>
+                    <span className="min-w-5 text-center text-sm font-semibold whitespace-nowrap">{c.quantity}{c.menuItem.byWeight ? ' kq' : ''}</span>
                     <button onClick={() => addToCart(c.menuItem, c.variantName)} className="w-7 h-7 rounded-lg bg-primary-800 text-white flex items-center justify-center">
                       <Plus className="w-3.5 h-3.5" />
                     </button>
@@ -465,7 +468,7 @@ export default function CustomerMenuPage({
                     <p className="text-sm text-gray-800">{c.menuItem.name}</p>
                     {c.variantName && <p className="text-xs text-gray-400">{c.variantName}</p>}
                   </div>
-                  <span className="text-sm font-semibold text-gray-800">{(c.menuItem.price * c.quantity).toFixed(2)} ₼</span>
+                  <span className="text-sm font-semibold text-gray-800">{lineMoney(c.menuItem.price, c.quantity).toFixed(2)} ₼</span>
                 </div>
               ))}
             </div>

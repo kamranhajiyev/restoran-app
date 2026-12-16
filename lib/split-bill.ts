@@ -9,6 +9,7 @@
 // Relative imports only: the exe's offline store (lib/till-store) uses this file.
 import type { Order, OrderItem } from '../types';
 import { dishesTotal, serviceAmount } from './service-charge';
+import { isByWeight, roundQty } from './weight';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -22,7 +23,8 @@ export interface SplitPiece {
 
 export function splitPieces(items: OrderItem[]): SplitPiece[] {
   return items.flatMap((item, line) =>
-    Number.isInteger(item.quantity) && item.quantity > 1
+    // A weighed line is one piece even at a whole 2 kq: it was weighed once.
+    !isByWeight(item) && Number.isInteger(item.quantity) && item.quantity > 1
       ? Array.from({ length: item.quantity }, () => ({ line, item, quantity: 1 }))
       : [{ line, item, quantity: item.quantity }],
   );
@@ -106,8 +108,9 @@ export function cleanSplitParts(raw: unknown): SplitRequestPart[] | null {
     const lines: SplitLine[] = [];
     for (const l of p.lines as Record<string, unknown>[]) {
       if (!l || typeof l.id !== 'string' || typeof l.newId !== 'string'
-          || typeof l.quantity !== 'number' || !Number.isInteger(l.quantity) || l.quantity <= 0) return null;
-      lines.push({ id: l.id, quantity: l.quantity, newId: l.newId });
+          // A weighed line moves whole, at its weight (0.35): grams, not only pieces.
+          || typeof l.quantity !== 'number' || !Number.isFinite(l.quantity) || l.quantity <= 0) return null;
+      lines.push({ id: l.id, quantity: roundQty(l.quantity), newId: l.newId });
     }
     const n = typeof p.orderNumber === 'number' && Number.isInteger(p.orderNumber) ? p.orderNumber : undefined;
     const t = typeof p.tillNumber === 'number' && Number.isInteger(p.tillNumber) ? p.tillNumber : undefined;
@@ -136,7 +139,7 @@ export function applySplit(
         items = items.filter(oi => oi !== line);
         taken.push(line);
       } else {
-        line.quantity -= l.quantity;
+        line.quantity = roundQty(line.quantity - l.quantity);
         taken.push({ ...line, id: l.newId, quantity: l.quantity });
       }
     }

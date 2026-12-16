@@ -28,6 +28,7 @@ import { expenseBetween, financeEntries } from './finance';
 import { cleanKind, newCompanyRow, type CompanyKind } from './company-kind';
 import { cleanBarcode } from './barcode';
 import { cleanIngredients } from './ingredients';
+import { roundQty } from './weight';
 import { lowForTill, lowStock, type StockLimit } from './low-stock';
 import { findSale, returnMovement, returnRpcArgs, returnTotals, rowToReturn, type ReturnReply, type ReturnRequest, type SaleLookup, type SaleReturn } from './returns';
 import { orderLabel } from './order-label';
@@ -182,6 +183,8 @@ export async function fetchMenuOrNull(opts?: ReadOpts): Promise<MenuItem[] | nul
       kind: r.kind ?? 'product',
       modifierGroupIds: linkError ? undefined : (byItem.get(r.id) ?? []),
       setItems: r.set_items === undefined ? undefined : (r.set_items ?? []),
+      // Undefined on a database without the column (20261127): saveMenu leaves it out.
+      byWeight: r.by_weight === undefined ? undefined : !!r.by_weight,
     }));
   } catch {
     return null;
@@ -246,6 +249,8 @@ export async function saveMenu(menu: MenuItem[]): Promise<string | null> {
         ...(m.barcode !== undefined ? { barcode: cleanBarcode(m.barcode) || null } : {}),
         // Yeməyin tərkibi, the same way: undefined = not loaded, the database keeps its own.
         ...(m.ingredients !== undefined ? { ingredients: cleanIngredients(m.ingredients) } : {}),
+        // Çəki ilə satılır (lib/weight), the same way. A set is sold by the piece.
+        ...(m.byWeight !== undefined ? { by_weight: m.byWeight && (m.kind ?? 'product') !== 'set' } : {}),
       });
     }
     for (const batch of menuRowBatches(rows)) {
@@ -965,6 +970,7 @@ export async function addOrder(order: Order, opts?: ReadOpts): Promise<string | 
       // every total in the app reads.
       menu_item_price: Number(oi.menuItem.price),
       quantity: Number(oi.quantity),
+      by_weight: !!oi.menuItem.byWeight,   // lib/weight: a fraction needs it
       modifiers: oi.modifiers ?? null,
       modifiers_detail: oi.modifiersDetail ?? null,
       variant_id: oi.variantId ?? null,
@@ -1014,6 +1020,7 @@ export async function addItemsToOrder(
         menu_item_name: String(oi.menuItem.name),
         menu_item_price: Number(oi.menuItem.price),
         quantity: Number(oi.quantity),
+        by_weight: !!oi.menuItem.byWeight,   // lib/weight: a fraction needs it
         modifiers: oi.modifiers ?? null,
         modifiers_detail: oi.modifiersDetail ?? null,
         variant_id: oi.variantId ?? null,
@@ -1224,12 +1231,12 @@ export async function setOrderItemQuantity(orderItemId: string, quantity: number
 
   const { data: row, error: readError } = await supabase
     .from('order_items')
-    .select('order_id, menu_item_id, menu_item_name, menu_item_price, modifiers, modifiers_detail, variant_id, quantity, no_print')
+    .select('order_id, menu_item_id, menu_item_name, menu_item_price, modifiers, modifiers_detail, variant_id, quantity, no_print, by_weight')
     .eq('id', orderItemId)
     .single();
   if (readError || !row) { console.error('[setOrderItemQuantity read]', readError?.message); return false; }
 
-  const removedQty = row.quantity - quantity;
+  const removedQty = roundQty(Number(row.quantity) - quantity);
   if (removedQty <= 0) {   // an increase, or no change — nothing was taken away
     const { error } = await supabase.from('order_items').update({ quantity }).eq('id', orderItemId);
     if (error) { console.error('[setOrderItemQuantity]', error.message); return false; }
@@ -1249,6 +1256,8 @@ export async function setOrderItemQuantity(orderItemId: string, quantity: number
     variant_id: row.variant_id,
     // A line the kitchen never got must not come back as a cancel slip.
     no_print: row.no_print,
+    // A weighed line's ghost holds a fraction too (lib/weight).
+    by_weight: row.by_weight,
     quantity: removedQty,
     removed_at: new Date().toISOString(),
     removed_by: removedBy,
@@ -1676,6 +1685,15 @@ export async function fetchSaleLabelsOrNull(orderIds: string[]): Promise<Record<
 export async function menuHasBarcode(): Promise<boolean> {
   try {
     const { error } = await supabase.from('menu_items').select('barcode').limit(1);
+    return !error;
+  } catch { return false; }
+}
+
+/** Whether menu_items has Çəki ilə satılır (20261127_sell_by_weight.sql), the
+ *  same way: asked of the database, so the switch is offered only where it saves. */
+export async function menuHasByWeight(): Promise<boolean> {
+  try {
+    const { error } = await supabase.from('menu_items').select('by_weight').limit(1);
     return !error;
   } catch { return false; }
 }

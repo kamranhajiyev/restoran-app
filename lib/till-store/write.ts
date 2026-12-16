@@ -29,6 +29,7 @@ import type { CashShift, Order, OrderItem, ShiftMovement } from '../../types';
 import { refusal, type OrderAction } from '../order-rules';
 import { movedToTable } from '../order-place';
 import { applySplit, cleanSplitParts } from '../split-bill';
+import { roundQty } from '../weight';
 import { db, getMeta, setMeta, transact } from './db';
 import { announce, heardMax } from './peers';
 import {
@@ -273,7 +274,7 @@ function applyItemQty(id: string, body: Record<string, unknown>, companyId: stri
       removedItems: [...removedItems, { ...line, removedAt: now, removedBy: by }],
     });
   } else {
-    const taken = line.quantity - quantity;
+    const taken = roundQty(line.quantity - quantity);
     putOrder(companyId, {
       ...found,
       items: found.items.map(x => (x.id === orderItemId ? { ...x, quantity } : x)),
@@ -328,7 +329,7 @@ function applyRemoveItems(id: string, body: Record<string, unknown>, companyId: 
     } else if (quantity < line.quantity) {
       items = items.map(x => (x.id === itemId ? { ...x, quantity } : x));
       removedItems.push({
-        ...line, id: str(l.ghostId) ?? crypto.randomUUID(), quantity: line.quantity - quantity,
+        ...line, id: str(l.ghostId) ?? crypto.randomUUID(), quantity: roundQty(line.quantity - quantity),
         createdAt: now, removedAt: now, removedBy: by,
       });
     }

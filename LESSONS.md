@@ -260,7 +260,8 @@ Guard: none yet
 
 **Are amounts rounded to 0.01 before comparing?**
 6.40 + 1.20 could not be paid at its own total.
-Guard: `tests/order-format.test.ts`, `tests/pay-split.test.ts`, `tests/statistics.test.ts`
+Selling by weight, 2026-12-16: 2.70 ₼ × 0.350 kq showed 0.94 on the line and 0.95 in Cəmi; each line now rounds once, in `lib/weight` lineMoney.
+Guard: `tests/order-format.test.ts`, `tests/pay-split.test.ts`, `tests/statistics.test.ts`, `tests/sell-by-weight.test.ts`
 
 **Does every way money moves show up in the shift and day totals?**
 Cash, card, courier cash, courier card, courier debt, deletes, refunds. Courier money once never reached the day's cash.

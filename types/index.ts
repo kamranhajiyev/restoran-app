@@ -107,6 +107,10 @@ export interface MenuItem {
   // loaded (a database without the column, the exe's own menu copy), and a save
   // leaves it alone.
   setItems?: SetPart[];
+  // "Çəki ilə satılır" (lib/weight): the price is per 1 kq and a line's quantity
+  // is a weight such as 0.350. On an order line it is the tick as it was when
+  // sold (order_items.by_weight). Undefined = not loaded: a save leaves it alone.
+  byWeight?: boolean;
 }
 
 export interface OrderItem {
