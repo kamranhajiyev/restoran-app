@@ -70,7 +70,7 @@ import OrderTypesPanel from '@/components/OrderTypesPanel';
 import ServiceChargePanel from '@/components/ServiceChargePanel';
 import { orderServiceCharge } from '@/lib/service-charge';
 import { itemSalesAfterReturns } from '@/lib/item-sales';
-import { roundQty, soldLabel, weighedItem } from '@/lib/weight';
+import { qtyLabel, roundQty, soldLabel, weighedItem } from '@/lib/weight';
 import { costMap, ordersInDays, payAfterReturns, placesAfterReturns } from '@/lib/statistics';
 import {
   EMPTY_STATS_REPORT, reportByHour, reportByWeekday, reportCategories, reportItemSales, reportPay, reportPlaces,
@@ -447,7 +447,7 @@ function AnalizPanel({ rows, from, to }: { rows: AnalizRow[]; from: string; to: 
               <tr className="text-left text-xs text-stone-500 border-b border-stone-100">
                 {th('name', 'Məhsul')}
                 {th('category', 'Kateqoriya')}
-                {th('qty', 'Ədəd', true)}
+                {th('qty', 'Miqdar', true)}
                 {th('total', 'Cəmi', true, 'Təklikdə və setlərin içində satılanların cəmi')}
                 {th('rev', 'Satış', true)}
                 {th('share', 'Pay', true)}
@@ -474,7 +474,7 @@ function AnalizPanel({ rows, from, to }: { rows: AnalizRow[]; from: string; to: 
                       {r.orphan && <span className="ml-1.5 text-[10px] bg-stone-100 text-stone-500 px-1.5 py-0.5 rounded">Menyuda yoxdur</span>}
                     </td>
                     <td className="px-3 py-2.5 min-w-[100px]">{isSize ? '' : r.category}</td>
-                    <td className="px-3 py-2.5 text-right whitespace-nowrap">{dead ? '—' : r.qty}</td>
+                    <td className="px-3 py-2.5 text-right whitespace-nowrap">{dead ? '—' : r.kg ? qtyLabel(r.qty, true) : r.qty}</td>
                     <td className="px-3 py-2.5 text-right whitespace-nowrap">
                       {gone ? '—' : r.inSets > 0 ? (
                         <>
@@ -3065,6 +3065,8 @@ function AdminPageContent() {
       : menuCostMap[id] === undefined;
     const row = analizRow(name, category, s, hidden, noCost, orphan, inSets[id] ?? 0);
     if (variants.length > 0 || sizes.length > 1) row.sizes = sizes;
+    // Weighed (lib/weight): the row and its sizes count kq.
+    if (itemMap[id]?.kg ?? weighedItem(menu, id)) { row.kg = true; sizes.forEach(z => { z.kg = true; }); }
     analizRows.push(row);
   };
   menu.forEach(m => pushAnaliz(m.id, m.name, m.category || 'Digər', m.variants ?? [], !m.available, false));
@@ -4082,7 +4084,7 @@ function AdminPageContent() {
                                     {r.lines.map((l, i) => (
                                       <div key={i} className="grid grid-cols-[1fr_80px_80px] gap-2 text-sm text-stone-700 py-0.5">
                                         <span className="min-w-0 truncate">{l.name}</span>
-                                        <span className="text-right tabular-nums">×{l.qty}</span>
+                                        <span className="text-right tabular-nums">{weighedItem(menu, l.menuItemId ?? '') ? qtyLabel(l.qty, true) : `×${l.qty}`}</span>
                                         <span className="text-right tabular-nums">{(l.qty * l.price).toFixed(2)} ₼</span>
                                       </div>
                                     ))}

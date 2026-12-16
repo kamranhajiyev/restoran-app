@@ -2188,7 +2188,7 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
               {returnSale.lines.map((l, k) => (
                 <button key={k} onClick={() => addFromSale(l)}
                   className="px-2 py-1 rounded-lg bg-white border border-stone-200 text-xs text-stone-700 hover:border-red-300">
-                  {l.name} ×{l.left} · {l.price.toFixed(2)}
+                  {l.name} {weighedItem(menu, l.menuItemId ?? '') ? qtyLabel(l.left, true) : `×${l.left}`} · {l.price.toFixed(2)}
                 </button>
               ))}
             </div>

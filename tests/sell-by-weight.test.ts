@@ -289,3 +289,27 @@ describe('returning a weight off a receipt', () => {
     expect(fn).toMatch(/returnMode && returnSale[\s\S]*returnRoom\([\s\S]*qty > room[\s\S]*return;/);
   });
 });
+
+// 2026-12-17: Excel and two returns lists still read a weight as pieces.
+describe('weights in Excel and the returns lists', () => {
+  const src = (f: string) => readFileSync(f, 'utf8');
+  it('the orders sheet writes "Çipura 0.35 kq", the Analiz sheet a unit column', () => {
+    const x = src('lib/excel.ts');
+    expect(x).toMatch(/isByWeight\(i\) \? `\$\{i\.menuItem\.name\} \$\{weightText\(i\.quantity\)\} kq`/);
+    expect(x).toContain("'Vahid': r.kg ? 'kq' : 'ədəd'");
+    expect(x).not.toContain("'Cəmi (ədəd)'");
+  });
+  it('Analiz marks weighed rows, and both returns lists say kq', () => {
+    const admin = src('app/admin/page.tsx');
+    expect(admin).toMatch(/row\.kg = true; sizes\.forEach\(z => \{ z\.kg = true; \}\)/);
+    expect(admin).toContain('r.kg ? qtyLabel(r.qty, true) : r.qty');
+    expect(admin).toContain("weighedItem(menu, l.menuItemId ?? '') ? qtyLabel(l.qty, true) : `×${l.qty}`");
+    expect(src('app/seller/page.tsx')).toContain("weighedItem(menu, l.menuItemId ?? '') ? qtyLabel(l.left, true) : `×${l.left}`");
+  });
+  it('a weighed Məhsul gets its stock row in kq (20261128)', () => {
+    const sql = src('supabase/migrations/20261128_weighed_product_stock_kq.sql');
+    expect(sql).toContain("u := case when bw then 'kq' else 'ədəd' end;");
+    expect(sql).not.toMatch(/values \(cid, v?nm, 'ədəd', 'product'\)/);
+    expect(sql).toMatch(/update of name, variants, kind, by_weight on public\.menu_items/);
+  });
+});

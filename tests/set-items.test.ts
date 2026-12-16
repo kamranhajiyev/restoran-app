@@ -70,7 +70,7 @@ describe('Cəmi is counted in one place', () => {
   it('the Analiz table and its Excel export both use lib/set-items', () => {
     expect(admin).toMatch(/import \{[^}]*\bsoldInSets\b[^}]*\bwithSets\b[^}]*\} from '@\/lib\/set-items'/);
     expect(excel).toMatch(/import \{[^}]*\bwithSets\b[^}]*\} from '\.\/set-items'/);
-    expect(excel).toMatch(/'Cəmi \(ədəd\)': withSets\(r\)/);
+    expect(excel).toMatch(/'Cəmi': withSets\(r\)/);
     // No screen adds the two numbers itself.
     expect(admin).not.toMatch(/qty \+ \w+\.inSets/);
     expect(excel).not.toMatch(/qty \+ \w+\.inSets/);
