@@ -70,7 +70,7 @@ import OrderTypesPanel from '@/components/OrderTypesPanel';
 import ServiceChargePanel from '@/components/ServiceChargePanel';
 import { orderServiceCharge } from '@/lib/service-charge';
 import { itemSalesAfterReturns } from '@/lib/item-sales';
-import { qtyLabel, roundQty, soldLabel, weighedItem } from '@/lib/weight';
+import { isByWeight, qtyLabel, roundQty, soldLabel, weighedItem } from '@/lib/weight';
 import { costMap, ordersInDays, payAfterReturns, placesAfterReturns } from '@/lib/statistics';
 import {
   EMPTY_STATS_REPORT, reportByHour, reportByWeekday, reportCategories, reportItemSales, reportPay, reportPlaces,
@@ -4258,7 +4258,7 @@ function AdminPageContent() {
                                 return by.length > 0 ? ` — ${by.join(', ')}` : '';
                               })()}
                               {' · '}
-                              {order.removedItems!.map(oi => `${oi.menuItem.name} ×${oi.quantity}`).join(', ')}
+                              {order.removedItems!.map(oi => `${oi.menuItem.name} ${isByWeight(oi) ? qtyLabel(oi.quantity, true) : `×${oi.quantity}`}`).join(', ')}
                             </p>
                           )}
                           {order.status === 'ləğv edildi' && (

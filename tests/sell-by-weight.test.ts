@@ -5,7 +5,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  cartCount, cartLineKey, cartLineRef, isCartLine, lineMoney, returnRoom, parseWeight, qtyLabel, soldLabel, soldMark, stepDown, takeOffStep, ticketQty, weighedItem,
+  cartCount, cartLineKey, cartLineRef, isCartLine, lineMoney, returnRoom, scanInWeightBox, parseWeight, qtyLabel, soldLabel, soldMark, stepDown, takeOffStep, ticketQty, weighedItem,
 } from '@/lib/weight';
 import { buildStationTicket, itemRows, ticketRows } from '@/lib/escpos';
 import { itemLines, orderShopRows } from '@/lib/printer';
@@ -19,6 +19,7 @@ import { itemSales } from '@/lib/item-sales';
 import { orderTotal } from '@/components/seller/order-format';
 import { saleForReturn } from '@/lib/returns';
 import { setCartLineNote } from '@/lib/item-note';
+import { leftLabel } from '@/lib/low-stock';
 import type { Order, OrderItem } from '@/types';
 
 const dolma = { id: 'dolma', name: 'Dolma', price: 24, category: 'Yemək', available: true, byWeight: true };
@@ -311,5 +312,40 @@ describe('weights in Excel and the returns lists', () => {
     expect(sql).toContain("u := case when bw then 'kq' else 'ədəd' end;");
     expect(sql).not.toMatch(/values \(cid, v?nm, 'ədəd', 'product'\)/);
     expect(sql).toMatch(/update of name, variants, kind, by_weight on public\.menu_items/);
+  });
+});
+
+// 2026-12-17: the till's order card, admin's removed list and the low-stock tag.
+describe('weights on the order card and the stock tag', () => {
+  it('the low-stock tag says kq for a weighed product', () => {
+    expect(leftLabel(2.5, true)).toBe('2.5 kq qalıb');
+    expect(leftLabel(3)).toBe('3 qalıb');
+    expect(leftLabel(0, true)).toBe('Bitib');
+    expect(readFileSync('app/seller/page.tsx', 'utf8')).toContain('leftLabel(own, item.byWeight)');
+  });
+  it('the order card and the admin removed list say "0.35 kq"', () => {
+    expect(readFileSync('components/seller/OrderRow.tsx', 'utf8')).toContain("isByWeight(oi) ? ` ${qtyLabel(quantity, true)}` : quantity > 1 ? ` ×${quantity}` : ''");
+    expect(readFileSync('app/admin/page.tsx', 'utf8')).toContain("isByWeight(oi) ? qtyLabel(oi.quantity, true) : `×${oi.quantity}`");
+  });
+});
+
+// 2026-12-17: in a shop, a scanned weighed product opens its weight box with the
+// cursor in it; the next scan typed its barcode there and was lost.
+describe('a scan that lands in an open weight box', () => {
+  it('is a barcode when it cannot be a weight', () => {
+    expect(scanInWeightBox('4760001234567')).toBe('4760001234567');
+    expect(scanInWeightBox('ABC123')).toBe('ABC123');
+    expect(scanInWeightBox('0,350')).toBeNull();
+    expect(scanInWeightBox('350')).toBeNull();      // a weight, if a big one
+    expect(scanInWeightBox('999')).toBeNull();
+    expect(scanInWeightBox('12')).toBeNull();
+    expect(scanInWeightBox('')).toBeNull();
+  });
+  it('the box hands it to the till as a scan, on every cart', () => {
+    const cart = readFileSync('components/seller/CartItems.tsx', 'utf8');
+    expect(cart).toMatch(/scanInWeightBox\(draft\)[\s\S]*if \(code\) onScan\?\.\(code\)/);
+    expect(cart.match(/onScan=\{onScan\}/g)?.length).toBe(2);
+    const page = readFileSync('app/seller/page.tsx', 'utf8');
+    expect(page.match(/onScan=\{code => scannedRef\.current\(code\)\}/g)?.length).toBe(4);
   });
 });

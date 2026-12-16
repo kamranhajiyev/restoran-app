@@ -5291,8 +5291,8 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
                             {(() => {
                               const own = lowLeft[lowKey(item.id)];
                               const sizes = (item.variants ?? []).filter(v => lowLeft[lowKey(item.id, v.id)] !== undefined);
-                              const text = own !== undefined ? leftLabel(own)
-                                : sizes.length ? sizes.map(v => `${v.name}: ${leftLabel(lowLeft[lowKey(item.id, v.id)])}`).join(' · ') : null;
+                              const text = own !== undefined ? leftLabel(own, item.byWeight)
+                                : sizes.length ? sizes.map(v => `${v.name}: ${leftLabel(lowLeft[lowKey(item.id, v.id)], item.byWeight)}`).join(' · ') : null;
                               return text ? <p className="text-[11px] font-semibold text-red-600 mt-0.5 leading-tight">{text}</p> : null;
                             })()}
                           </div>
@@ -5330,10 +5330,10 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
                     last line; once the list reaches the bottom it scrolls and the footer stays put. */}
                 <div className="min-h-0 overflow-y-auto px-4 py-3">
                   {appendOrder
-                    ? <CartItems cart={cart} existingItems={appendOrder.items} removedItems={appendOrder.removedItems} addToCart={addCartLineAgain} removeFromCart={removeFromCart} onSetNote={lineNote} onSetQty={setCartLineQty} weighLine={weighLine} onWeighed={() => setWeighLine(null)} onDecrementExisting={oi => handleDecrementItem(appendOrder, oi)} addAgain={addAgainFor} onTakeBackOne={takeBackOneRemoval} pendingRemovals={pendingRemovals} removing={removing} />
+                    ? <CartItems cart={cart} existingItems={appendOrder.items} removedItems={appendOrder.removedItems} addToCart={addCartLineAgain} removeFromCart={removeFromCart} onSetNote={lineNote} onSetQty={setCartLineQty} weighLine={weighLine} onWeighed={() => setWeighLine(null)} onScan={code => scannedRef.current(code)} onDecrementExisting={oi => handleDecrementItem(appendOrder, oi)} addAgain={addAgainFor} onTakeBackOne={takeBackOneRemoval} pendingRemovals={pendingRemovals} removing={removing} />
                     : cart.length === 0
                     ? <p className="text-center text-stone-500 text-sm py-8">Boşdur</p>
-                    : <CartItems cart={cart} addToCart={addCartLineAgain} removeFromCart={removeFromCart} onSetNote={lineNote} onSetQty={setCartLineQty} weighLine={weighLine} onWeighed={() => setWeighLine(null)} />
+                    : <CartItems cart={cart} addToCart={addCartLineAgain} removeFromCart={removeFromCart} onSetNote={lineNote} onSetQty={setCartLineQty} weighLine={weighLine} onWeighed={() => setWeighLine(null)} onScan={code => scannedRef.current(code)} />
                   }
                 </div>
                 <div className="px-4 py-3 border-t space-y-3">
@@ -5449,10 +5449,10 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
             </div>
             <div className="flex-1 overflow-y-auto px-4 py-3">
               {appendOrder
-                ? <CartItems cart={cart} existingItems={appendOrder.items} removedItems={appendOrder.removedItems} addToCart={addCartLineAgain} removeFromCart={removeFromCart} onSetNote={lineNote} onSetQty={setCartLineQty} weighLine={weighLine} onWeighed={() => setWeighLine(null)} onDecrementExisting={oi => handleDecrementItem(appendOrder, oi)} addAgain={addAgainFor} onTakeBackOne={takeBackOneRemoval} pendingRemovals={pendingRemovals} removing={removing} />
+                ? <CartItems cart={cart} existingItems={appendOrder.items} removedItems={appendOrder.removedItems} addToCart={addCartLineAgain} removeFromCart={removeFromCart} onSetNote={lineNote} onSetQty={setCartLineQty} weighLine={weighLine} onWeighed={() => setWeighLine(null)} onScan={code => scannedRef.current(code)} onDecrementExisting={oi => handleDecrementItem(appendOrder, oi)} addAgain={addAgainFor} onTakeBackOne={takeBackOneRemoval} pendingRemovals={pendingRemovals} removing={removing} />
                 : cart.length === 0
                 ? <p className="text-center text-stone-500 text-sm py-8">Boşdur</p>
-                : <CartItems cart={cart} addToCart={addCartLineAgain} removeFromCart={removeFromCart} onSetNote={lineNote} onSetQty={setCartLineQty} weighLine={weighLine} onWeighed={() => setWeighLine(null)} />
+                : <CartItems cart={cart} addToCart={addCartLineAgain} removeFromCart={removeFromCart} onSetNote={lineNote} onSetQty={setCartLineQty} weighLine={weighLine} onWeighed={() => setWeighLine(null)} onScan={code => scannedRef.current(code)} />
               }
             </div>
             <div className="px-4 py-4 border-t space-y-3 bg-white shrink-0">

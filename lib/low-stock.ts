@@ -39,6 +39,7 @@ export function lowForTill(low: LowItem[], links: StockLink[]): Record<string, n
 }
 
 /** "3 qalıb" — none left reads "Bitib". */
-export function leftLabel(qty: number): string {
-  return qty <= 0 ? 'Bitib' : `${Number(qty.toFixed(3))} qalıb`;
+export function leftLabel(qty: number, kg?: boolean): string {
+  // A weighed product (lib/weight) is counted in kq: "2.5 kq qalıb".
+  return qty <= 0 ? 'Bitib' : `${Number(qty.toFixed(3))}${kg ? ' kq' : ''} qalıb`;
 }

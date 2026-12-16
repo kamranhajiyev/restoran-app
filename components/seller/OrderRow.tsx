@@ -8,6 +8,7 @@ import OrderSyncDot from '@/components/OrderSyncDot';
 import { orderLabel } from '@/lib/order-label';
 import { mergeLines } from '@/lib/add-again';
 import { splitPieces } from '@/lib/split-bill';
+import { isByWeight, qtyLabel } from '@/lib/weight';
 import { STATUS_COLORS, STATUS_LABELS, WAIT_COLORS, elapsed, orderTotal, waitLevel } from './order-format';
 import OrderNote from '@/components/OrderNote';
 import { formatTime } from '@/lib/dates';
@@ -104,9 +105,11 @@ export function OrderRow({ order, tableLabel, tz, printFailed, unsent, progress,
   const wait = isOrderOpen(order) ? waitLevel(order.createdAt) : 'ok';
   // A table bill with more than one piece on it — a single coffee has nothing to split.
   const canSplit = !!onSplit && order.tableNumber !== 0 && splitPieces(order.items).length > 1;
-  // "Çoban salatı ×4", not the same name four times over.
+  // "Çoban salatı ×4", not the same name four times over; a weighed dish
+  // always says its weight, "Çipura 0.35 kq" (lib/weight).
   const itemsPreview = mergeLines(order.items, [], {}).lines.map(({ item: oi, quantity }) =>
-    (oi.modifiers ? `${oi.menuItem.name} (${oi.modifiers})` : oi.menuItem.name) + (quantity > 1 ? ` ×${quantity}` : '')
+    (oi.modifiers ? `${oi.menuItem.name} (${oi.modifiers})` : oi.menuItem.name)
+      + (isByWeight(oi) ? ` ${qtyLabel(quantity, true)}` : quantity > 1 ? ` ×${quantity}` : '')
   ).join(', ');
 
   // Green is the only colour on this list, and it means one thing: food is waiting

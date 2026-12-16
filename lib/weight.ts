@@ -113,3 +113,12 @@ export function returnRoom(left: number, cart: OrderItem[], line: OrderItem): nu
     .reduce((n, c) => n + c.quantity, 0);
   return Math.max(0, roundQty(left - others));
 }
+
+/** A barcode read into an open weight box. After a weighed product is scanned
+ *  its box has the cursor, so the next scan types there: digits or letters, no
+ *  decimal point, and too big to be a weight (≥ 1000 kq). Null for anything a
+ *  cashier could mean as a weight, which stays a weight. */
+export function scanInWeightBox(text: string): string | null {
+  const t = text.trim();
+  return parseWeight(t) === null && /^[0-9A-Za-z-]{4,}$/.test(t) ? t : null;
+}

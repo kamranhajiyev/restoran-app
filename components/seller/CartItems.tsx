@@ -5,7 +5,7 @@ import type { MenuItem, OrderItem } from '@/types';
 import { mergeLines, rowToGiveBack, rowToTakeFrom } from '@/lib/add-again';
 import { dishesTotal } from '@/lib/service-charge';
 import { ITEM_NOTE_MAX, splitItemNote } from '@/lib/item-note';
-import { cartLineRef, isByWeight, lineMoney, parseWeight, qtyLabel, weightText } from '@/lib/weight';
+import { cartLineRef, isByWeight, scanInWeightBox, lineMoney, parseWeight, qtyLabel, weightText } from '@/lib/weight';
 
 // "Şərh" on a line not sent yet: a note for this dish alone, printed under it on
 // the kitchen ticket. A round button beside − and + opens a full-width box under
@@ -73,11 +73,13 @@ function NoteLine({ line, onSetNote, children }: {
 // weight, 0,350 or 0.350 — Natiq's "just write it in the box". It opens by
 // itself when the dish is added, so the cashier types the scale's figure
 // straight away. A figure that is not a weight puts the old one back.
-function WeightBox({ line, open, onSetQty, onClosed, className }: {
+function WeightBox({ line, open, onSetQty, onClosed, onScan, className }: {
   line: OrderItem;
   open: boolean;
   onSetQty?: (line: OrderItem, qty: number) => void;
   onClosed?: () => void;
+  // A barcode typed here by the scanner: the next product, not a weight.
+  onScan?: (code: string) => void;
   className?: string;
 }) {
   const [draft, setDraft] = useState<string | null>(open && onSetQty ? weightText(line.quantity) : null);
@@ -93,9 +95,11 @@ function WeightBox({ line, open, onSetQty, onClosed, className }: {
   if (!onSetQty) return <span className={className}>{qtyLabel(line.quantity, true)}</span>;
   const done = () => {
     const w = draft === null ? null : parseWeight(draft);
+    const code = draft === null || w !== null ? null : scanInWeightBox(draft);
     if (w !== null) onSetQty(line, w);
     setDraft(null);
     onClosed?.();
+    if (code) onScan?.(code);
   };
   if (draft === null) {
     return (
@@ -140,7 +144,7 @@ const options = (oi: OrderItem) => splitItemNote(oi.modifiers).options;
 
 // ── CartItems — shared between desktop sidebar and mobile sheet ───────────
 
-export function CartItems({ cart, existingItems, removedItems, addToCart, removeFromCart, onDecrementExisting, addAgain, onTakeBackOne, pendingRemovals, removing, onSetNote, onSetQty, weighLine, onWeighed }: {
+export function CartItems({ cart, existingItems, removedItems, addToCart, removeFromCart, onDecrementExisting, addAgain, onTakeBackOne, pendingRemovals, removing, onSetNote, onSetQty, weighLine, onWeighed, onScan }: {
   cart: OrderItem[];
   existingItems?: OrderItem[];
   removedItems?: OrderItem[];
@@ -167,6 +171,8 @@ export function CartItems({ cart, existingItems, removedItems, addToCart, remove
   // the weighed dish just added. onWeighed says it was used.
   weighLine?: string | null;
   onWeighed?: () => void;
+  // A scan that landed in an open weight box (lib/weight scanInWeightBox).
+  onScan?: (code: string) => void;
 }) {
   const lineKey = cartLineRef;
   const staged = pendingRemovals ?? {};
@@ -272,7 +278,7 @@ export function CartItems({ cart, existingItems, removedItems, addToCart, remove
                     <Minus className="w-4 h-4" />
                   </button>
                   {isByWeight(ci)
-                    ? <WeightBox line={ci} open={weighLine === lineKey(ci)} onSetQty={onSetQty} onClosed={onWeighed} className="shrink-0 text-sm text-center whitespace-nowrap" />
+                    ? <WeightBox line={ci} open={weighLine === lineKey(ci)} onSetQty={onSetQty} onClosed={onWeighed} onScan={onScan} className="shrink-0 text-sm text-center whitespace-nowrap" />
                     : <span className="shrink-0 text-sm w-10 text-center">{ci.quantity} əd</span>}
                   <button
                     onClick={() => addToCart(ci.menuItem, ci.modifiers, ci.id)}
@@ -335,7 +341,7 @@ export function CartItems({ cart, existingItems, removedItems, addToCart, remove
                 <Minus className="w-3 h-3" />
               </button>
               {isByWeight(ci)
-                ? <WeightBox line={ci} open={weighLine === lineKey(ci)} onSetQty={onSetQty} onClosed={onWeighed} className="text-center text-base font-semibold whitespace-nowrap" />
+                ? <WeightBox line={ci} open={weighLine === lineKey(ci)} onSetQty={onSetQty} onClosed={onWeighed} onScan={onScan} className="text-center text-base font-semibold whitespace-nowrap" />
                 : <span className="w-6 text-center text-base font-semibold">{ci.quantity}</span>}
               <button
                 onClick={() => addToCart(ci.menuItem, ci.modifiers, ci.id)}
