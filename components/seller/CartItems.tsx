@@ -5,7 +5,7 @@ import type { MenuItem, OrderItem } from '@/types';
 import { mergeLines, rowToGiveBack, rowToTakeFrom } from '@/lib/add-again';
 import { dishesTotal } from '@/lib/service-charge';
 import { ITEM_NOTE_MAX, splitItemNote } from '@/lib/item-note';
-import { cartLineKey, isByWeight, lineMoney, parseWeight, qtyLabel, weightText } from '@/lib/weight';
+import { cartLineRef, isByWeight, lineMoney, parseWeight, qtyLabel, weightText } from '@/lib/weight';
 
 // "Şərh" on a line not sent yet: a note for this dish alone, printed under it on
 // the kitchen ticket. A round button beside − and + opens a full-width box under
@@ -144,10 +144,11 @@ export function CartItems({ cart, existingItems, removedItems, addToCart, remove
   cart: OrderItem[];
   existingItems?: OrderItem[];
   removedItems?: OrderItem[];
-  addToCart: (item: MenuItem, mods?: string) => void;
+  // lineId: a weighed line's own id (lib/weight isCartLine); absent for the rest.
+  addToCart: (item: MenuItem, mods?: string, lineId?: string) => void;
   // price identifies the line: the same product with the same label can sit in the
   // cart at two prices if its set was re-priced between the two taps.
-  removeFromCart: (itemId: string, mods?: string, price?: number) => void;
+  removeFromCart: (itemId: string, mods?: string, price?: number, lineId?: string) => void;
   onDecrementExisting?: (oi: OrderItem) => void;
   // One more of a line already on the order, as a new line in the cart. Returns
   // null when it can't be added again (the product is off the menu).
@@ -162,12 +163,12 @@ export function CartItems({ cart, existingItems, removedItems, addToCart, remove
   onSetNote?: (line: OrderItem, note: string) => void;
   // A weight typed on a weighed line not sent yet (lib/weight).
   onSetQty?: (line: OrderItem, qty: number) => void;
-  // The cart line (lib/weight cartLineKey) whose weight box opens by itself:
+  // The cart line (lib/weight cartLineRef) whose weight box opens by itself:
   // the weighed dish just added. onWeighed says it was used.
   weighLine?: string | null;
   onWeighed?: () => void;
 }) {
-  const lineKey = (ci: OrderItem) => cartLineKey(ci.menuItem.id, ci.modifiers, ci.menuItem.price);
+  const lineKey = cartLineRef;
   const staged = pendingRemovals ?? {};
   const stagedFor = (oi: OrderItem) => (oi.id ? staged[oi.id] ?? 0 : 0);
   // Active items only — removed lines cost the guest nothing. Staged units are already
@@ -197,11 +198,11 @@ export function CartItems({ cart, existingItems, removedItems, addToCart, remove
               // anything new. Either way the kitchen never gets a cancel slip and a
               // new ticket for the same dish.
               const minus = lastAdded
-                ? () => removeFromCart(lastAdded.menuItem.id, lastAdded.modifiers, lastAdded.menuItem.price)
+                ? () => removeFromCart(lastAdded.menuItem.id, lastAdded.modifiers, lastAdded.menuItem.price, lastAdded.id)
                 : takeFrom ? () => onDecrementExisting!(takeFrom) : null;
               const giveBack = line.off > 0 && onTakeBackOne ? rowToGiveBack(line, staged) : null;
               const plus = giveBack ? () => onTakeBackOne!(giveBack)
-                : lastAdded ? () => addToCart(lastAdded.menuItem, lastAdded.modifiers)
+                : lastAdded ? () => addToCart(lastAdded.menuItem, lastAdded.modifiers, lastAdded.id)
                 : addAgain?.(oi) ?? null;
               return (
               <Fragment key={'ex' + j}>
@@ -249,7 +250,7 @@ export function CartItems({ cart, existingItems, removedItems, addToCart, remove
               {/* The same product in a size not on the order yet: new, so green, and
                   right here rather than under YENİ, so every Fanta reads together. */}
               {line.newSizes.map(ci => (
-                <li key={'ns' + ci.menuItem.price + (ci.modifiers ?? '')} className="text-base text-green-700">
+                <li key={ci.id ?? 'ns' + ci.menuItem.price + (ci.modifiers ?? '')} className="text-base text-green-700">
                   <NoteLine line={ci} onSetNote={onSetNote}>{noteButton => (
                   <div className="flex items-center justify-between gap-2">
                   <div className="flex-1 min-w-0">
@@ -264,7 +265,7 @@ export function CartItems({ cart, existingItems, removedItems, addToCart, remove
                   </div>
                   {noteButton}
                   <button
-                    onClick={() => removeFromCart(ci.menuItem.id, ci.modifiers, ci.menuItem.price)}
+                    onClick={() => removeFromCart(ci.menuItem.id, ci.modifiers, ci.menuItem.price, ci.id)}
                     className="shrink-0 w-7 h-7 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-600 flex items-center justify-center active:scale-90"
                     title="Bir ədəd azalt"
                   >
@@ -274,7 +275,7 @@ export function CartItems({ cart, existingItems, removedItems, addToCart, remove
                     ? <WeightBox line={ci} open={weighLine === lineKey(ci)} onSetQty={onSetQty} onClosed={onWeighed} className="shrink-0 text-sm text-center whitespace-nowrap" />
                     : <span className="shrink-0 text-sm w-10 text-center">{ci.quantity} əd</span>}
                   <button
-                    onClick={() => addToCart(ci.menuItem, ci.modifiers)}
+                    onClick={() => addToCart(ci.menuItem, ci.modifiers, ci.id)}
                     className="shrink-0 w-7 h-7 rounded-full bg-primary-100 hover:bg-primary-200 text-primary-800 flex items-center justify-center active:scale-90"
                     title="Bir ədəd əlavə et"
                   >
@@ -315,7 +316,7 @@ export function CartItems({ cart, existingItems, removedItems, addToCart, remove
       )}
     <ul className="space-y-3">
       {newLines.map(ci => (
-        <li key={ci.menuItem.id + (ci.modifiers ?? '') + ci.menuItem.price}>
+        <li key={ci.id ?? ci.menuItem.id + (ci.modifiers ?? '') + ci.menuItem.price}>
           <NoteLine line={ci} onSetNote={onSetNote}>{noteButton => (
           <div className="flex items-center gap-3">
             <div className="flex-1 min-w-0">
@@ -328,7 +329,7 @@ export function CartItems({ cart, existingItems, removedItems, addToCart, remove
             <div className="flex items-center gap-1.5 shrink-0">
               {noteButton}
               <button
-                onClick={() => removeFromCart(ci.menuItem.id, ci.modifiers, ci.menuItem.price)}
+                onClick={() => removeFromCart(ci.menuItem.id, ci.modifiers, ci.menuItem.price, ci.id)}
                 className="w-7 h-7 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-600 flex items-center justify-center active:scale-90"
               >
                 <Minus className="w-3 h-3" />
@@ -337,7 +338,7 @@ export function CartItems({ cart, existingItems, removedItems, addToCart, remove
                 ? <WeightBox line={ci} open={weighLine === lineKey(ci)} onSetQty={onSetQty} onClosed={onWeighed} className="text-center text-base font-semibold whitespace-nowrap" />
                 : <span className="w-6 text-center text-base font-semibold">{ci.quantity}</span>}
               <button
-                onClick={() => addToCart(ci.menuItem, ci.modifiers)}
+                onClick={() => addToCart(ci.menuItem, ci.modifiers, ci.id)}
                 className="w-7 h-7 rounded-full bg-primary-100 hover:bg-primary-200 text-primary-700 flex items-center justify-center active:scale-90"
               >
                 <Plus className="w-3 h-3" />

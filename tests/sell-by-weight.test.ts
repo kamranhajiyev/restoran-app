@@ -5,7 +5,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  cartCount, cartLineKey, lineMoney, parseWeight, qtyLabel, soldLabel, soldMark, stepDown, takeOffStep, ticketQty, weighedItem,
+  cartCount, cartLineKey, cartLineRef, isCartLine, lineMoney, returnRoom, parseWeight, qtyLabel, soldLabel, soldMark, stepDown, takeOffStep, ticketQty, weighedItem,
 } from '@/lib/weight';
 import { buildStationTicket, itemRows, ticketRows } from '@/lib/escpos';
 import { itemLines, orderShopRows } from '@/lib/printer';
@@ -18,6 +18,7 @@ import { menuRowBatches } from '@/lib/set-items';
 import { itemSales } from '@/lib/item-sales';
 import { orderTotal } from '@/components/seller/order-format';
 import { saleForReturn } from '@/lib/returns';
+import { setCartLineNote } from '@/lib/item-note';
 import type { Order, OrderItem } from '@/types';
 
 const dolma = { id: 'dolma', name: 'Dolma', price: 24, category: 'Yemək', available: true, byWeight: true };
@@ -246,5 +247,45 @@ describe('the database', () => {
     }
     expect(readFileSync('lib/desktopPrint.ts', 'utf8')).toMatch(/kg: true/);
     expect(readFileSync('app/api/public-menu/route.ts', 'utf8')).toMatch(/byWeight: true/);
+  });
+});
+
+describe('a second plate of a weighed dish', () => {
+  it('is its own line, found only by its id', () => {
+    const a = weighed(0.35, 'plate-a'), b = weighed(0.4, 'plate-b');
+    expect(isCartLine(a, 'dolma', undefined, 24, 'plate-a')).toBe(true);
+    expect(isCartLine(b, 'dolma', undefined, 24, 'plate-a')).toBe(false);
+    // Without an id a tap finds pieces lines only, never a named plate.
+    expect(isCartLine(a, 'dolma', undefined, 24)).toBe(false);
+    expect(isCartLine(pieces(2), 'cola', undefined, 2)).toBe(true);
+    expect(cartLineRef(a)).toBe('plate-a');
+    expect(cartLineRef(pieces(2))).toBe(cartLineKey('cola', undefined, 2));
+  });
+
+  it('the till adds a new line on the second tap instead of 1 kq on the first', () => {
+    const page = readFileSync('app/seller/page.tsx', 'utf8');
+    const fn = page.slice(page.indexOf('function addToCart('), page.indexOf('function setCartLineQty'));
+    expect(fn).toMatch(/if \(item\.byWeight\) \{[\s\S]*crypto\.randomUUID\(\)[\s\S]*\[\.\.\.prev, \{ id,[\s\S]*return;/);
+  });
+
+  it('a note on one plate never folds it into the other', () => {
+    const a = weighed(0.35, 'plate-a'), b = { ...weighed(0.4, 'plate-b'), modifiers: 'Şərh: az duz' };
+    const out = setCartLineNote([a, b], a, 'az duz');
+    expect(out.map(l => [l.id, l.quantity, l.modifiers])).toEqual([['plate-a', 0.35, 'Şərh: az duz'], ['plate-b', 0.4, 'Şərh: az duz']]);
+  });
+});
+
+describe('returning a weight off a receipt', () => {
+  it('never more than the receipt has left, less the other lines in the cart', () => {
+    const a = weighed(0.2), b = weighed(0.1);
+    expect(returnRoom(0.35, [a, b], a)).toBe(0.25);
+    expect(returnRoom(0.35, [a], a)).toBe(0.35);
+    expect(returnRoom(0.35, [a, weighed(0.5)], a)).toBe(0);
+  });
+
+  it('the till checks a typed weight against it', () => {
+    const page = readFileSync('app/seller/page.tsx', 'utf8');
+    const fn = page.slice(page.indexOf('function setCartLineQty'), page.indexOf('function addCartLineAgain'));
+    expect(fn).toMatch(/returnMode && returnSale[\s\S]*returnRoom\([\s\S]*qty > room[\s\S]*return;/);
   });
 });

@@ -53,7 +53,7 @@ import TillLink from '@/components/TillLink';
 import { CartItems } from '@/components/seller/CartItems';
 import { setCartLineNote } from '@/lib/item-note';
 import { addAgainLine, submitButton, takeBackOne } from '@/lib/add-again';
-import { cartCount as countCart, cartLineKey, isByWeight, qtyLabel, roundQty, lineMoney, soldLabel, stepDown, takeOffStep, weighedItem } from '@/lib/weight';
+import { cartCount as countCart, isByWeight, isCartLine, returnRoom, qtyLabel, roundQty, lineMoney, soldLabel, stepDown, takeOffStep, weighedItem } from '@/lib/weight';
 import { OrderRow, ORDER_GRID } from '@/components/seller/OrderRow';
 import { PrintMissedBanner } from '@/components/seller/PrintMissedBanner';
 import { MISSED_GRACE_MS, dueMissed, keepDismissed, loadDismissed, printWarnings, saveDismissed, settleMissed } from '@/lib/print-failed';
@@ -527,7 +527,7 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
   const [courierCashInput, setCourierCashInput] = useState('');
   const [courierBusy, setCourierBusy]       = useState(false);
   const [cart, setCart]                     = useState<OrderItem[]>([]);
-  // The weighed cart line whose weight box opens by itself (lib/weight cartLineKey).
+  // The weighed cart line whose weight box opens by itself (lib/weight cartLineRef).
   const [weighLine, setWeighLine]           = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState('');
   const [note, setNote]                     = useState('');
@@ -1925,10 +1925,9 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
   // the same price. Price is in the key because the same label can now cost
   // different amounts — a set re-priced mid-cart must not fold two lines together
   // and charge both at one price.
-  function sameCartLine(ci: OrderItem, itemId: string, mods?: string, price?: number): boolean {
-    return ci.menuItem.id === itemId
-      && (ci.modifiers ?? '') === (mods ?? '')
-      && (price === undefined || ci.menuItem.price === price);
+  // A weighed line is found by its own id (lib/weight isCartLine).
+  function sameCartLine(ci: OrderItem, itemId: string, mods?: string, price?: number, lineId?: string): boolean {
+    return isCartLine(ci, itemId, mods, price, lineId);
   }
 
   // `item.price` is the menu price (size and modifiers in it); the order type's
@@ -1937,6 +1936,14 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
   function addToCart(item: MenuItem, mods?: string, variantId?: string, modifiersDetail?: SelectedModifier[]) {
     const { price, menuPrice } = pricedLine(item.price, activeChange);
     const priced = price === item.price ? item : { ...item, price };
+    // A weighed dish tapped again is a second plate: its own line and weight
+    // (0,350 + 0,400), never 1 kq added to the weight already typed.
+    if (item.byWeight) {
+      const id = crypto.randomUUID();
+      setCart(prev => [...prev, { id, menuItem: priced, quantity: 1, modifiers: mods, variantId, modifiersDetail, ...(menuPrice !== undefined ? { menuPrice } : {}) }]);
+      setWeighLine(id);
+      return;
+    }
     setCart(prev => {
       const ex = prev.find(ci => sameCartLine(ci, item.id, mods, price));
       if (ex) return prev.map(ci =>
@@ -1944,29 +1951,32 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
       );
       return [...prev, { menuItem: priced, quantity: 1, modifiers: mods, variantId, modifiersDetail, ...(menuPrice !== undefined ? { menuPrice } : {}) }];
     });
-    // A weighed dish goes in at 1 kq with its number open, so the cashier types
-    // the weight straight away (0,350): one tap and the scale's figure.
-    if (item.byWeight) setWeighLine(cartLineKey(item.id, mods, price));
   }
 
   // The weight typed on a cart line (lib/weight): it replaces the quantity.
   function setCartLineQty(line: OrderItem, qty: number) {
+    // Returning with a receipt: never more than it has left, as addFromSale.
+    if (returnMode && returnSale) {
+      const sold = returnSale.lines.find(l => l.menuItemId === line.menuItem.id && l.variantId === (line.variantId ?? null));
+      const room = sold ? returnRoom(sold.left, cart, line) : 0;
+      if (qty > room) { showAlert(`${line.menuItem.name}: qəbzdə ${qtyLabel(room, true)} qaytarıla bilər.`); return; }
+    }
     setCart(prev => prev.map(ci =>
-      sameCartLine(ci, line.menuItem.id, line.modifiers, line.menuItem.price) ? { ...ci, quantity: roundQty(qty) } : ci
+      sameCartLine(ci, line.menuItem.id, line.modifiers, line.menuItem.price, line.id) ? { ...ci, quantity: roundQty(qty) } : ci
     ));
   }
 
   // "+" on a line already in the cart: one more of that line, at its price.
   // Going through addToCart would put the type's change on a second time.
-  function addCartLineAgain(item: MenuItem, mods?: string) {
+  function addCartLineAgain(item: MenuItem, mods?: string, lineId?: string) {
     // Returning with a receipt: never more than it has, as addFromSale.
     if (returnMode && returnSale) {
-      const line = cart.find(ci => sameCartLine(ci, item.id, mods, item.price));
+      const line = cart.find(ci => sameCartLine(ci, item.id, mods, item.price, lineId));
       const sold = line && returnSale.lines.find(l => l.menuItemId === item.id && l.variantId === (line.variantId ?? null));
       if (sold) { addFromSale(sold); return; }
     }
     setCart(prev => prev.map(ci =>
-      sameCartLine(ci, item.id, mods, item.price) ? { ...ci, quantity: roundQty(ci.quantity + 1) } : ci
+      sameCartLine(ci, item.id, mods, item.price, lineId) ? { ...ci, quantity: roundQty(ci.quantity + 1) } : ci
     ));
   }
 
@@ -1981,16 +1991,14 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
     return line ? () => addToCart(line.item, line.mods, line.variantId, line.detail) : null;
   }
 
-  function removeFromCart(itemId: string, mods?: string, price?: number) {
+  function removeFromCart(itemId: string, mods?: string, price?: number, lineId?: string) {
     setCart(prev => {
-      const ex = prev.find(ci => sameCartLine(ci, itemId, mods, price));
+      const ex = prev.find(ci => sameCartLine(ci, itemId, mods, price, lineId));
       if (!ex) return prev;
       // 1 kq less on a weighed line; under 1 kq (0.35) it comes off whole.
       const next = stepDown(ex.quantity);
-      if (next <= 0) return prev.filter(ci => !sameCartLine(ci, itemId, mods, price));
-      return prev.map(ci =>
-        sameCartLine(ci, itemId, mods, price) ? { ...ci, quantity: next } : ci
-      );
+      if (next <= 0) return prev.filter(ci => ci !== ex);
+      return prev.map(ci => (ci === ex ? { ...ci, quantity: next } : ci));
     });
   }
 

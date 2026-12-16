@@ -89,3 +89,27 @@ export function lineMoney(price: number, qty: number): number {
   const thousandths = Math.abs(Math.round(price * 100) * Math.round(qty * 1000));   // qəpik × gram
   return (sign * Math.round(thousandths / 1000)) / 100;
 }
+
+/** Which cart line a tap, a "−" or a typed weight is for. A weighed dish tapped
+ *  again is a second plate with its own weight, so it is a new line: it carries
+ *  an id from the moment it is added, and only that id finds it. Every other
+ *  line is found by product, options and price, as before. */
+export function isCartLine(ci: OrderItem, itemId: string, mods?: string, price?: number, lineId?: string): boolean {
+  if (lineId) return ci.id === lineId;
+  return !ci.id && ci.menuItem.id === itemId
+    && (ci.modifiers ?? '') === (mods ?? '')
+    && (price === undefined || ci.menuItem.price === price);
+}
+
+/** A cart line's own name for the weight box that opens by itself. */
+export const cartLineRef = (ci: OrderItem): string =>
+  ci.id ?? cartLineKey(ci.menuItem.id, ci.modifiers, ci.menuItem.price);
+
+/** Returning with a receipt: the most `line` may weigh, what the receipt has
+ *  left less what the cart's other lines of the same product and size take. */
+export function returnRoom(left: number, cart: OrderItem[], line: OrderItem): number {
+  const others = cart
+    .filter(c => c !== line && c.menuItem.id === line.menuItem.id && (c.variantId ?? null) === (line.variantId ?? null))
+    .reduce((n, c) => n + c.quantity, 0);
+  return Math.max(0, roundQty(left - others));
+}
