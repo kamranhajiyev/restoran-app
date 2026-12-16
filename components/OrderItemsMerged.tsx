@@ -2,7 +2,7 @@
 
 import { mergeLines } from '@/lib/add-again';
 import { Order, OrderItem } from '@/types';
-import { isByWeight, lineMoney, qtyLabel } from '@/lib/weight';
+import { isByWeight, lineMoney, qtyLabel, sumQty, weightText } from '@/lib/weight';
 
 // The seller's view of an order: what is on the table now, one line per dish,
 // however many times it was added. A table that ordered Fanta in three rounds
@@ -23,7 +23,7 @@ export default function OrderItemsMerged({ order, isItemReady }: {
       {lines.map((line, i) => {
         const oi = line.item;
         const ready = isItemReady
-          ? line.rows.filter(r => isItemReady(r)).reduce((s, r) => s + r.quantity, 0)
+          ? sumQty(line.rows.filter(r => isItemReady(r)))
           : 0;
         const allReady = ready > 0 && ready === line.quantity;
         return (
@@ -36,7 +36,7 @@ export default function OrderItemsMerged({ order, isItemReady }: {
               {oi.menuItem.name}
               {oi.modifiers && <span className="text-xs text-primary-600 ml-1">({oi.modifiers})</span>}
               {ready > 0 && !allReady && (
-                <span className="text-xs font-semibold text-green-600 ml-1.5">{ready}/{line.quantity} hazır</span>
+                <span className="text-xs font-semibold text-green-600 ml-1.5">{isByWeight(oi) ? `${weightText(ready)}/${qtyLabel(line.quantity, true)}` : `${ready}/${line.quantity}`} hazır</span>
               )}
             </span>
             <span className={`mx-4 ${allReady ? 'text-green-600' : 'text-stone-500'}`}>{qtyLabel(line.quantity, isByWeight(oi))}</span>

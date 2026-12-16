@@ -61,8 +61,8 @@ Guard: `tests/table-writes.test.ts`
 
 **When an update leaves something out, does that mean "clear it" or "not
 given"? And does a save of the whole list write over what someone else changed?**
-Code review, 2026-10-08: a menu import with only name and price wiped every dish's cost and sizes.
-Guard: `tests/menu-import-columns.test.ts`, `tests/station-ip-kept.test.ts`
+Code review, 2026-10-08: a menu import with only name and price wiped every dish's cost and sizes. (Natiq, Test Restoran PR, 2026-12-16: a dish just added had no "Çəki ilə satılır" yet, so Çipura's tick saved in Düzəlt was taken as "not given" and only stuck after a few tries.)
+Guard: `tests/menu-import-columns.test.ts`, `tests/station-ip-kept.test.ts`, `tests/menu-add.test.ts`
 
 **When something is restored, does everything that left with it come back? Is
 the only copy kept until the new one is saved?**

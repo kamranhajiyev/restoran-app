@@ -5,7 +5,7 @@ import type { MenuItem, OrderItem } from '@/types';
 import { mergeLines, rowToGiveBack, rowToTakeFrom } from '@/lib/add-again';
 import { dishesTotal } from '@/lib/service-charge';
 import { ITEM_NOTE_MAX, splitItemNote } from '@/lib/item-note';
-import { cartLineRef, isByWeight, scanInWeightBox, lineMoney, parseWeight, qtyLabel, weightText } from '@/lib/weight';
+import { cartLineRef, isByWeight, scanInWeightBox, lineMoney, parseWeight, qtyLabel, roundQty, sumQty, weightText } from '@/lib/weight';
 
 // "Şərh" on a line not sent yet: a note for this dish alone, printed under it on
 // the kitchen ticket. A round button beside − and + opens a full-width box under
@@ -195,8 +195,8 @@ export function CartItems({ cart, existingItems, removedItems, addToCart, remove
           <ul className="space-y-1.5">
             {merged!.lines.map((line, j) => {
               const oi = line.item;
-              const left = line.quantity - line.off;
-              const more = line.added.reduce((s, ci) => s + ci.quantity, 0);
+              const left = roundQty(line.quantity - line.off);
+              const more = sumQty(line.added);
               const lastAdded = line.added[line.added.length - 1];
               const takeFrom = onDecrementExisting ? rowToTakeFrom(line, staged) : null;
               // "−" takes back what this press would add before it touches what the
@@ -219,7 +219,7 @@ export function CartItems({ cart, existingItems, removedItems, addToCart, remove
                   <p className={`break-words leading-tight ${left === 0 && more === 0 ? 'line-through text-stone-400' : ''}`}>
                     {oi.menuItem.name}
                     {line.off > 0 && <span className="text-sm font-semibold text-red-500 ml-1.5 whitespace-nowrap">−{isByWeight(oi) ? qtyLabel(line.off, true) : line.off}</span>}
-                    {more > 0 && <span className="text-sm font-semibold text-green-600 ml-1.5 whitespace-nowrap">+{more}</span>}
+                    {more > 0 && <span className="text-sm font-semibold text-green-600 ml-1.5 whitespace-nowrap">+{isByWeight(oi) ? qtyLabel(more, true) : more}</span>}
                   </p>
                   <p className="text-sm text-stone-500">
                     {options(oi) && <span className="text-primary-600 wrap-anywhere">{options(oi)} · </span>}

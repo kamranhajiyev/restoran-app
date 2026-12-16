@@ -53,7 +53,7 @@ import TillLink from '@/components/TillLink';
 import { CartItems } from '@/components/seller/CartItems';
 import { setCartLineNote } from '@/lib/item-note';
 import { addAgainLine, submitButton, takeBackOne } from '@/lib/add-again';
-import { cartCount as countCart, isByWeight, isCartLine, returnRoom, qtyLabel, roundQty, lineMoney, soldLabel, stepDown, takeOffStep, weighedItem } from '@/lib/weight';
+import { cartCount as countCart, isByWeight, isCartLine, returnRoom, qtyLabel, roundQty, lineMoney, soldLabel, stepDown, sumQty, takeOffStep, weighedItem } from '@/lib/weight';
 import { OrderRow, ORDER_GRID } from '@/components/seller/OrderRow';
 import { PrintMissedBanner } from '@/components/seller/PrintMissedBanner';
 import { MISSED_GRACE_MS, dueMissed, keepDismissed, loadDismissed, printWarnings, saveDismissed, settleMissed } from '@/lib/print-failed';
@@ -2078,7 +2078,7 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
 
   // A product off the receipt: at the price paid, never more than is left.
   function addFromSale(line: SaleForReturn['lines'][number]) {
-    const inCart = cart.filter(c => c.menuItem.id === line.menuItemId && (c.variantId ?? null) === line.variantId).reduce((n, c) => n + c.quantity, 0);
+    const inCart = sumQty(cart.filter(c => c.menuItem.id === line.menuItemId && (c.variantId ?? null) === line.variantId));
     const known = menu.find(m => m.id === line.menuItemId);
     if (inCart >= line.left) { showAlert(`${line.name}: qəbzdə ${qtyLabel(line.left, known?.byWeight)} qaytarıla bilər.`); return; }
     // One piece, or 1 kq, but never more than the receipt has left (0.35 kq).

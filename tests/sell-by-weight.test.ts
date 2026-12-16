@@ -5,7 +5,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  cartCount, cartLineKey, cartLineRef, isCartLine, lineMoney, returnRoom, scanInWeightBox, parseWeight, qtyLabel, soldLabel, soldMark, stepDown, takeOffStep, ticketQty, weighedItem,
+  cartCount, cartLineKey, cartLineRef, sumQty, isCartLine, lineMoney, returnRoom, scanInWeightBox, parseWeight, qtyLabel, soldLabel, soldMark, stepDown, takeOffStep, ticketQty, weighedItem,
 } from '@/lib/weight';
 import { buildStationTicket, itemRows, ticketRows } from '@/lib/escpos';
 import { itemLines, orderShopRows } from '@/lib/printer';
@@ -347,5 +347,44 @@ describe('a scan that lands in an open weight box', () => {
     expect(cart.match(/onScan=\{onScan\}/g)?.length).toBe(2);
     const page = readFileSync('app/seller/page.tsx', 'utf8');
     expect(page.match(/onScan=\{code => scannedRef\.current\(code\)\}/g)?.length).toBe(4);
+  });
+});
+
+// 2026-12-17: weights added in floats gave 0.1 + 0.2 = 0.30000000000000004, so
+// two weighed plates never showed the green "all ready", and the Düzəliş line
+// could read "+1.0799999999999998" with no kq.
+describe('weights added up stay to the gram', () => {
+  it('sumQty rounds the sum', () => {
+    expect(sumQty([{ quantity: 0.1 }, { quantity: 0.2 }])).toBe(0.3);
+    expect(sumQty([{ quantity: 2.03 }, { quantity: -0.95 }])).toBe(1.08);
+    expect(sumQty([])).toBe(0);
+  });
+  it('the ready mark and the Düzəliş line use it and say kq', () => {
+    const merged = readFileSync('components/OrderItemsMerged.tsx', 'utf8');
+    expect(merged).toContain('sumQty(line.rows.filter(r => isItemReady(r)))');
+    expect(merged).toContain('qtyLabel(line.quantity, true)');
+    const cart = readFileSync('components/seller/CartItems.tsx', 'utf8');
+    expect(cart).toContain('const left = roundQty(line.quantity - line.off);');
+    expect(cart).toContain('const more = sumQty(line.added);');
+    expect(cart).toContain('isByWeight(oi) ? qtyLabel(more, true) : more');
+  });
+  it('no screen adds quantities on its own', () => {
+    const offenders: string[] = [];
+    const walk = (d: string) => { for (const e of readdirSync(d, { withFileTypes: true })) {
+      const f = `${d}/${e.name}`;
+      if (e.isDirectory()) walk(f);
+      else if (/\.tsx?$/.test(e.name) && f !== 'lib/weight.ts' && !f.includes('[slug]')
+        && /reduce\(\(\w+, \w+\) => \w+ \+ \w+\.quantity, 0\)/.test(readFileSync(f, 'utf8'))) offenders.push(f);
+    } };
+    for (const d of ['app', 'components', 'lib']) walk(d);
+    expect(offenders).toEqual([]);
+  });
+});
+
+// 2026-12-17: the cost box of a weighed dish did not say "1 kq", so a plate's
+// cost could be typed where the profit sums take it as the cost of 1 kq.
+describe('the cost of a weighed dish', () => {
+  it('is asked per 1 kq', () => {
+    expect(readFileSync('app/admin/page.tsx', 'utf8')).toContain("'Maya dəyəri (₼ / 1 kq)'");
   });
 });

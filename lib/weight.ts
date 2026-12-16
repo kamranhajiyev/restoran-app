@@ -52,6 +52,12 @@ export function takeOffStep(left: number): number {
   return left <= 0 ? 0 : roundQty(Math.min(1, left));
 }
 
+/** Lines' quantities added up to the gram: 0.1 + 0.2 kq is 0.3, not
+ *  0.30000000000000004, so "all ready" can match the line's 0.3. */
+export function sumQty(rows: { quantity: number }[]): number {
+  return roundQty(rows.reduce((s, r) => s + r.quantity, 0));
+}
+
 /** How many things are in the cart, for the badge and the button: a weighed
  *  line is one thing whatever it weighs, so 0.35 kq of Dolma is "1", not "0.35". */
 export function cartCount(items: OrderItem[]): number {
@@ -109,9 +115,8 @@ export const cartLineRef = (ci: OrderItem): string =>
  *  left less what the cart's other lines of the same product and size take. */
 export function returnRoom(left: number, cart: OrderItem[], line: OrderItem): number {
   const others = cart
-    .filter(c => c !== line && c.menuItem.id === line.menuItem.id && (c.variantId ?? null) === (line.variantId ?? null))
-    .reduce((n, c) => n + c.quantity, 0);
-  return Math.max(0, roundQty(left - others));
+    .filter(c => c !== line && c.menuItem.id === line.menuItem.id && (c.variantId ?? null) === (line.variantId ?? null));
+  return Math.max(0, roundQty(left - sumQty(others)));
 }
 
 /** A barcode read into an open weight box. After a weighed product is scanned
