@@ -61,8 +61,8 @@ Guard: `tests/table-writes.test.ts`
 
 **When an update leaves something out, does that mean "clear it" or "not
 given"? And does a save of the whole list write over what someone else changed?**
-Code review, 2026-10-08: a menu import with only name and price wiped every dish's cost and sizes.
-Guard: `tests/menu-import-columns.test.ts`, `tests/station-ip-kept.test.ts`
+Code review, 2026-10-08: a menu import with only name and price wiped every dish's cost and sizes. (Natiq, Test Restoran PR, 2026-12-16: a dish just added had no "Çəki ilə satılır" yet, so Çipura's tick saved in Düzəlt was taken as "not given" and only stuck after a few tries.)
+Guard: `tests/menu-import-columns.test.ts`, `tests/station-ip-kept.test.ts`, `tests/menu-add.test.ts`
 
 **When something is restored, does everything that left with it come back? Is
 the only copy kept until the new one is saved?**
@@ -260,7 +260,8 @@ Guard: none yet
 
 **Are amounts rounded to 0.01 before comparing?**
 6.40 + 1.20 could not be paid at its own total.
-Guard: `tests/order-format.test.ts`, `tests/pay-split.test.ts`, `tests/statistics.test.ts`
+Selling by weight, 2026-12-16: 2.70 ₼ × 0.350 kq showed 0.94 on the line and 0.95 in Cəmi; each line now rounds once, in `lib/weight` lineMoney.
+Guard: `tests/order-format.test.ts`, `tests/pay-split.test.ts`, `tests/statistics.test.ts`, `tests/sell-by-weight.test.ts`
 
 **Does every way money moves show up in the shift and day totals?**
 Cash, card, courier cash, courier card, courier debt, deletes, refunds. Courier money once never reached the day's cash.

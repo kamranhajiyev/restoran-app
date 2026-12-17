@@ -34,13 +34,15 @@ export function splitItemNote(modifiers?: string | null): { options?: string; no
 export function setCartLineNote(cart: OrderItem[], line: OrderItem, note: string): OrderItem[] {
   const same = (a: OrderItem, b: OrderItem) =>
     a.menuItem.id === b.menuItem.id && (a.modifiers ?? '') === (b.modifiers ?? '') && a.menuItem.price === b.menuItem.price;
-  const target = cart.find(ci => same(ci, line));
+  // The line itself first: two weighed plates of one dish are two lines alike.
+  const target = cart.find(ci => ci === line) ?? cart.find(ci => same(ci, line));
   if (!target) return cart;
   const modifiers = withItemNote(target.modifiers, note);
   const changed: OrderItem = { ...target, modifiers };
   if (!modifiers) delete changed.modifiers;
   if ((target.modifiers ?? '') === (modifiers ?? '')) return cart;
-  const twin = cart.find(ci => ci !== target && same(ci, changed));
+  // A weighed plate keeps its own weight: never folded into another.
+  const twin = target.menuItem.byWeight ? undefined : cart.find(ci => ci !== target && same(ci, changed));
   if (twin) {
     return cart
       .filter(ci => ci !== target)

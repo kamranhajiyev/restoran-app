@@ -71,7 +71,7 @@ export async function POST(req: NextRequest) {
 
   const ids = [...new Set((body.lines ?? []).map(l => String(l?.menuItemId)))].filter(id => UUID.test(id));
   const { data: menu, error: menuError } = await db.from('menu_items')
-    .select('id, name, price, available, qr_visible, variants')
+    .select('id, name, price, available, qr_visible, variants, by_weight')
     .eq('company_id', company.id).in('id', ids.length ? ids : ['00000000-0000-0000-0000-000000000000']);
   if (menuError) return Response.json({ ok: false, error: menuError.message }, { status: 500 });
   const lines = priceGuestLines(body.lines ?? [], (menu ?? []) as MenuRow[], orderType.change);

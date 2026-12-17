@@ -10,6 +10,7 @@ import { noteLines } from './order-note';
 import { kitchenModifiers } from './item-note';
 import { PLACE_WORDS } from './order-place';
 import { formatDayMonthTime } from './dates';
+import { ticketQty } from './weight';
 
 export const WIDTH = 47;
 
@@ -71,7 +72,9 @@ export function encode(parts: string[]): Uint8Array {
 // part that tells the cook what goes in the bag.
 // `cols` is narrower when the rows are printed in wider letters.
 export function itemRows(qty: string, name: string, cols = WIDTH): string[] {
-  return wrap(name, cols - 4).map((r, i) => (i === 0 ? qty.padEnd(4) : '    ') + r);
+  // A weight ("0.35 kq") is wider than the gutter: the gutter grows with it.
+  const gutter = Math.max(4, qty.length + 1);
+  return wrap(name, cols - gutter).map((r, i) => (i === 0 ? qty.padEnd(gutter) : ' '.repeat(gutter)) + r);
 }
 
 // Word-wrap to `cols`. A single word longer than a row is split hard; nothing else is.
@@ -120,6 +123,9 @@ export interface TicketItem {
   set?: string | null;
   setQty?: number | null;
   setKey?: string | null;
+  // Sold by weight (lib/weight): qty is kq, printed "0.35 kq". Absent on a
+  // ticket queued before 20261127_sell_by_weight.sql.
+  kg?: boolean | null;
 }
 
 /** One row of a ticket's dish list, before it is drawn. */
@@ -127,7 +133,7 @@ export type TicketRow =
   | { kind: 'set'; qty: number; name: string }
   | { kind: 'part'; qty: number; name: string }
   | { kind: 'note'; text: string }                 // a set's note, after its parts
-  | { kind: 'dish'; qty: number; name: string; modifiers?: string | null }
+  | { kind: 'dish'; qty: number; name: string; modifiers?: string | null; kg?: boolean }
   | { kind: 'rule'; heavy: boolean };
 
 /**
@@ -165,7 +171,7 @@ export function ticketRows(items: TicketItem[]): TicketRow[] {
     if (note) rows.push({ kind: 'note', text: note });
   });
   if (rows.length > 0 && dishes.length > 0) rows.push({ kind: 'rule', heavy: true });
-  for (const d of dishes.sort(byName)) rows.push({ kind: 'dish', qty: d.qty, name: d.name, modifiers: kitchenModifiers(d.modifiers) });
+  for (const d of dishes.sort(byName)) rows.push({ kind: 'dish', qty: d.qty, name: d.name, modifiers: kitchenModifiers(d.modifiers), ...(d.kg ? { kg: true } : {}) });
   return rows;
 }
 
@@ -274,7 +280,7 @@ export function buildStationTicket(p: TicketPayload): Uint8Array {
     }
     if (r.kind === 'note') { lines.push(`    ${r.text}\n`); continue; }
     if (r.kind === 'set') lines.push(ESC.BOLD_ON);
-    for (const row of itemRows(`${r.qty}x`, r.name)) {
+    for (const row of itemRows(ticketQty(r.qty, r.kind === 'dish' && r.kg), r.name)) {
       lines.push(ESC.BIG, `${row}\n`, ESC.NORMAL);
     }
     if (r.kind === 'set') lines.push(ESC.BOLD_OFF);

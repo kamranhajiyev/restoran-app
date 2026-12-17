@@ -1,10 +1,11 @@
 'use client';
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, MessageSquare, Minus, Plus, X } from 'lucide-react';
 import type { MenuItem, OrderItem } from '@/types';
 import { mergeLines, rowToGiveBack, rowToTakeFrom } from '@/lib/add-again';
 import { dishesTotal } from '@/lib/service-charge';
 import { ITEM_NOTE_MAX, splitItemNote } from '@/lib/item-note';
+import { cartLineRef, isByWeight, scanInWeightBox, lineMoney, parseWeight, qtyLabel, roundQty, sumQty, weightText } from '@/lib/weight';
 
 // "Şərh" on a line not sent yet: a note for this dish alone, printed under it on
 // the kitchen ticket. A round button beside − and + opens a full-width box under
@@ -68,6 +69,64 @@ function NoteLine({ line, onSetNote, children }: {
   );
 }
 
+// The number on a weighed line not sent yet (lib/weight): tap it and type the
+// weight, 0,350 or 0.350 — Natiq's "just write it in the box". It opens by
+// itself when the dish is added, so the cashier types the scale's figure
+// straight away. A figure that is not a weight puts the old one back.
+function WeightBox({ line, open, onSetQty, onClosed, onScan, className }: {
+  line: OrderItem;
+  open: boolean;
+  onSetQty?: (line: OrderItem, qty: number) => void;
+  onClosed?: () => void;
+  // A barcode typed here by the scanner: the next product, not a weight.
+  onScan?: (code: string) => void;
+  className?: string;
+}) {
+  const [draft, setDraft] = useState<string | null>(open && onSetQty ? weightText(line.quantity) : null);
+  const box = useRef<HTMLInputElement>(null);
+  // Opens when it is asked to, not on every new weight: the ask is read as it
+  // changes, during render, as React advises over an effect.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open && onSetQty) setDraft(weightText(line.quantity));
+  }
+  useEffect(() => { if (draft !== null) box.current?.select(); }, [draft === null]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!onSetQty) return <span className={className}>{qtyLabel(line.quantity, true)}</span>;
+  const done = () => {
+    const w = draft === null ? null : parseWeight(draft);
+    const code = draft === null || w !== null ? null : scanInWeightBox(draft);
+    if (w !== null) onSetQty(line, w);
+    setDraft(null);
+    onClosed?.();
+    if (code) onScan?.(code);
+  };
+  if (draft === null) {
+    return (
+      <button type="button" onClick={() => setDraft(weightText(line.quantity))} title="Çəkini yaz"
+        className={`${className ?? ''} rounded-lg border border-dashed border-primary-300 bg-primary-50 px-1.5 py-0.5 text-primary-800 hover:bg-primary-100 tabular-nums`}>
+        {qtyLabel(line.quantity, true)}
+      </button>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 shrink-0">
+      <input
+        ref={box}
+        autoFocus
+        inputMode="decimal"
+        value={draft}
+        onChange={e => setDraft(e.target.value)}
+        onBlur={done}
+        onKeyDown={e => { if (e.key === 'Enter') done(); if (e.key === 'Escape') { setDraft(null); onClosed?.(); } }}
+        aria-label="Çəki, kq"
+        className="w-14 h-7 rounded-lg border border-primary-400 px-1.5 text-right text-base font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-primary-400"
+      />
+      <span className="text-sm text-stone-500">kq</span>
+    </span>
+  );
+}
+
 // A saved note on a line already on the order: the same tag, but read-only.
 function NoteTag({ modifiers }: { modifiers?: string }) {
   const note = splitItemNote(modifiers).note;
@@ -85,14 +144,15 @@ const options = (oi: OrderItem) => splitItemNote(oi.modifiers).options;
 
 // ── CartItems — shared between desktop sidebar and mobile sheet ───────────
 
-export function CartItems({ cart, existingItems, removedItems, addToCart, removeFromCart, onDecrementExisting, addAgain, onTakeBackOne, pendingRemovals, removing, onSetNote }: {
+export function CartItems({ cart, existingItems, removedItems, addToCart, removeFromCart, onDecrementExisting, addAgain, onTakeBackOne, pendingRemovals, removing, onSetNote, onSetQty, weighLine, onWeighed, onScan }: {
   cart: OrderItem[];
   existingItems?: OrderItem[];
   removedItems?: OrderItem[];
-  addToCart: (item: MenuItem, mods?: string) => void;
+  // lineId: a weighed line's own id (lib/weight isCartLine); absent for the rest.
+  addToCart: (item: MenuItem, mods?: string, lineId?: string) => void;
   // price identifies the line: the same product with the same label can sit in the
   // cart at two prices if its set was re-priced between the two taps.
-  removeFromCart: (itemId: string, mods?: string, price?: number) => void;
+  removeFromCart: (itemId: string, mods?: string, price?: number, lineId?: string) => void;
   onDecrementExisting?: (oi: OrderItem) => void;
   // One more of a line already on the order, as a new line in the cart. Returns
   // null when it can't be added again (the product is off the menu).
@@ -105,7 +165,16 @@ export function CartItems({ cart, existingItems, removedItems, addToCart, remove
   removing?: boolean;
   // Sets the note on one line not sent yet (lib/item-note setCartLineNote).
   onSetNote?: (line: OrderItem, note: string) => void;
+  // A weight typed on a weighed line not sent yet (lib/weight).
+  onSetQty?: (line: OrderItem, qty: number) => void;
+  // The cart line (lib/weight cartLineRef) whose weight box opens by itself:
+  // the weighed dish just added. onWeighed says it was used.
+  weighLine?: string | null;
+  onWeighed?: () => void;
+  // A scan that landed in an open weight box (lib/weight scanInWeightBox).
+  onScan?: (code: string) => void;
 }) {
+  const lineKey = cartLineRef;
   const staged = pendingRemovals ?? {};
   const stagedFor = (oi: OrderItem) => (oi.id ? staged[oi.id] ?? 0 : 0);
   // Active items only — removed lines cost the guest nothing. Staged units are already
@@ -126,8 +195,8 @@ export function CartItems({ cart, existingItems, removedItems, addToCart, remove
           <ul className="space-y-1.5">
             {merged!.lines.map((line, j) => {
               const oi = line.item;
-              const left = line.quantity - line.off;
-              const more = line.added.reduce((s, ci) => s + ci.quantity, 0);
+              const left = roundQty(line.quantity - line.off);
+              const more = sumQty(line.added);
               const lastAdded = line.added[line.added.length - 1];
               const takeFrom = onDecrementExisting ? rowToTakeFrom(line, staged) : null;
               // "−" takes back what this press would add before it touches what the
@@ -135,11 +204,11 @@ export function CartItems({ cart, existingItems, removedItems, addToCart, remove
               // anything new. Either way the kitchen never gets a cancel slip and a
               // new ticket for the same dish.
               const minus = lastAdded
-                ? () => removeFromCart(lastAdded.menuItem.id, lastAdded.modifiers, lastAdded.menuItem.price)
+                ? () => removeFromCart(lastAdded.menuItem.id, lastAdded.modifiers, lastAdded.menuItem.price, lastAdded.id)
                 : takeFrom ? () => onDecrementExisting!(takeFrom) : null;
               const giveBack = line.off > 0 && onTakeBackOne ? rowToGiveBack(line, staged) : null;
               const plus = giveBack ? () => onTakeBackOne!(giveBack)
-                : lastAdded ? () => addToCart(lastAdded.menuItem, lastAdded.modifiers)
+                : lastAdded ? () => addToCart(lastAdded.menuItem, lastAdded.modifiers, lastAdded.id)
                 : addAgain?.(oi) ?? null;
               return (
               <Fragment key={'ex' + j}>
@@ -149,12 +218,12 @@ export function CartItems({ cart, existingItems, removedItems, addToCart, remove
                 <div className="flex-1 min-w-0">
                   <p className={`break-words leading-tight ${left === 0 && more === 0 ? 'line-through text-stone-400' : ''}`}>
                     {oi.menuItem.name}
-                    {line.off > 0 && <span className="text-sm font-semibold text-red-500 ml-1.5 whitespace-nowrap">−{line.off}</span>}
-                    {more > 0 && <span className="text-sm font-semibold text-green-600 ml-1.5 whitespace-nowrap">+{more}</span>}
+                    {line.off > 0 && <span className="text-sm font-semibold text-red-500 ml-1.5 whitespace-nowrap">−{isByWeight(oi) ? qtyLabel(line.off, true) : line.off}</span>}
+                    {more > 0 && <span className="text-sm font-semibold text-green-600 ml-1.5 whitespace-nowrap">+{isByWeight(oi) ? qtyLabel(more, true) : more}</span>}
                   </p>
                   <p className="text-sm text-stone-500">
                     {options(oi) && <span className="text-primary-600 wrap-anywhere">{options(oi)} · </span>}
-                    {(oi.menuItem.price * left).toFixed(2)} ₼
+                    {lineMoney(oi.menuItem.price, left).toFixed(2)} ₼
                   </p>
                   <NoteTag modifiers={oi.modifiers} />
                 </div>
@@ -170,7 +239,7 @@ export function CartItems({ cart, existingItems, removedItems, addToCart, remove
                 )}
                 {/* What the order will hold once sent: removals off and additions on,
                     so −2 and +3 both read the same way. */}
-                <span className="shrink-0 text-sm w-10 text-center">{left + more} əd</span>
+                <span className="shrink-0 text-sm min-w-10 text-center whitespace-nowrap">{qtyLabel(left + more, isByWeight(oi))}</span>
                 {/* The extra goes into the new batch, not onto these rows: the kitchen
                     already has them, and only the extra should print. */}
                 {plus && (
@@ -187,30 +256,32 @@ export function CartItems({ cart, existingItems, removedItems, addToCart, remove
               {/* The same product in a size not on the order yet: new, so green, and
                   right here rather than under YENİ, so every Fanta reads together. */}
               {line.newSizes.map(ci => (
-                <li key={'ns' + ci.menuItem.price + (ci.modifiers ?? '')} className="text-base text-green-700">
+                <li key={ci.id ?? 'ns' + ci.menuItem.price + (ci.modifiers ?? '')} className="text-base text-green-700">
                   <NoteLine line={ci} onSetNote={onSetNote}>{noteButton => (
                   <div className="flex items-center justify-between gap-2">
                   <div className="flex-1 min-w-0">
                     <p className="break-words leading-tight">
                       {ci.menuItem.name}
-                      <span className="text-sm font-semibold ml-1.5 whitespace-nowrap">+{ci.quantity}</span>
+                      {!isByWeight(ci) && <span className="text-sm font-semibold ml-1.5 whitespace-nowrap">+{ci.quantity}</span>}
                     </p>
                     <p className="text-sm text-green-600">
                       {options(ci) && <span className="wrap-anywhere">{options(ci)} · </span>}
-                      {(ci.menuItem.price * ci.quantity).toFixed(2)} ₼
+                      {lineMoney(ci.menuItem.price, ci.quantity).toFixed(2)} ₼
                     </p>
                   </div>
                   {noteButton}
                   <button
-                    onClick={() => removeFromCart(ci.menuItem.id, ci.modifiers, ci.menuItem.price)}
+                    onClick={() => removeFromCart(ci.menuItem.id, ci.modifiers, ci.menuItem.price, ci.id)}
                     className="shrink-0 w-7 h-7 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-600 flex items-center justify-center active:scale-90"
                     title="Bir ədəd azalt"
                   >
                     <Minus className="w-4 h-4" />
                   </button>
-                  <span className="shrink-0 text-sm w-10 text-center">{ci.quantity} əd</span>
+                  {isByWeight(ci)
+                    ? <WeightBox line={ci} open={weighLine === lineKey(ci)} onSetQty={onSetQty} onClosed={onWeighed} onScan={onScan} className="shrink-0 text-sm text-center whitespace-nowrap" />
+                    : <span className="shrink-0 text-sm w-10 text-center">{ci.quantity} əd</span>}
                   <button
-                    onClick={() => addToCart(ci.menuItem, ci.modifiers)}
+                    onClick={() => addToCart(ci.menuItem, ci.modifiers, ci.id)}
                     className="shrink-0 w-7 h-7 rounded-full bg-primary-100 hover:bg-primary-200 text-primary-800 flex items-center justify-center active:scale-90"
                     title="Bir ədəd əlavə et"
                   >
@@ -231,7 +302,7 @@ export function CartItems({ cart, existingItems, removedItems, addToCart, remove
                   {oi.menuItem.name}
                   {oi.modifiers && <span className="text-sm ml-1">({oi.modifiers})</span>}
                 </span>
-                <span className="shrink-0 text-sm w-10 text-center line-through">{oi.quantity} əd</span>
+                <span className="shrink-0 text-sm min-w-10 text-center line-through whitespace-nowrap">{qtyLabel(oi.quantity, isByWeight(oi))}</span>
                 <span className="shrink-0 w-14 text-right text-[11px]">silindi</span>
               </li>
             ))}
@@ -251,25 +322,29 @@ export function CartItems({ cart, existingItems, removedItems, addToCart, remove
       )}
     <ul className="space-y-3">
       {newLines.map(ci => (
-        <li key={ci.menuItem.id + (ci.modifiers ?? '') + ci.menuItem.price}>
+        <li key={ci.id ?? ci.menuItem.id + (ci.modifiers ?? '') + ci.menuItem.price}>
           <NoteLine line={ci} onSetNote={onSetNote}>{noteButton => (
           <div className="flex items-center gap-3">
             <div className="flex-1 min-w-0">
               <p className="text-base font-medium text-stone-800 truncate">{ci.menuItem.name}</p>
               {options(ci) && <p className="text-sm text-primary-600 wrap-anywhere">{options(ci)}</p>}
-              <p className="text-sm text-stone-500">{ci.menuItem.price.toFixed(2)} ₼</p>
+              <p className="text-sm text-stone-500 whitespace-nowrap">{ci.menuItem.price.toFixed(2)} ₼{isByWeight(ci) && ' / kq'}</p>
+              {/* What this weight costs, under the price of 1 kq. */}
+              {isByWeight(ci) && <p className="text-sm font-semibold text-stone-800 whitespace-nowrap">{lineMoney(ci.menuItem.price, ci.quantity).toFixed(2)} ₼</p>}
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               {noteButton}
               <button
-                onClick={() => removeFromCart(ci.menuItem.id, ci.modifiers, ci.menuItem.price)}
+                onClick={() => removeFromCart(ci.menuItem.id, ci.modifiers, ci.menuItem.price, ci.id)}
                 className="w-7 h-7 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-600 flex items-center justify-center active:scale-90"
               >
                 <Minus className="w-3 h-3" />
               </button>
-              <span className="w-6 text-center text-base font-semibold">{ci.quantity}</span>
+              {isByWeight(ci)
+                ? <WeightBox line={ci} open={weighLine === lineKey(ci)} onSetQty={onSetQty} onClosed={onWeighed} onScan={onScan} className="text-center text-base font-semibold whitespace-nowrap" />
+                : <span className="w-6 text-center text-base font-semibold">{ci.quantity}</span>}
               <button
-                onClick={() => addToCart(ci.menuItem, ci.modifiers)}
+                onClick={() => addToCart(ci.menuItem, ci.modifiers, ci.id)}
                 className="w-7 h-7 rounded-full bg-primary-100 hover:bg-primary-200 text-primary-700 flex items-center justify-center active:scale-90"
               >
                 <Plus className="w-3 h-3" />

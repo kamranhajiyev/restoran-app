@@ -4,6 +4,7 @@ import { Plus, X } from 'lucide-react';
 import type { Order } from '@/types';
 import { orderLabel } from '@/lib/order-label';
 import { canSplit, splitParts, splitPieces, type SplitPart } from '@/lib/split-bill';
+import { isByWeight, lineMoney, qtyLabel } from '@/lib/weight';
 
 // A guest is told apart by the number in the badge first; the colours differ in
 // lightness too, so two guests never look the same on a dim screen.
@@ -127,9 +128,9 @@ export default function SplitBill({ order, tableLabel, busy, onCancel, onConfirm
                     <span className="block text-sm font-medium text-stone-800 truncate">{p.item.menuItem.name}</span>
                     {p.item.modifiers && <span className="block text-xs text-primary-600 truncate">{p.item.modifiers}</span>}
                   </span>
-                  {p.quantity !== 1 && <span className="text-xs text-stone-500 tabular-nums">{p.quantity}</span>}
+                  {(p.quantity !== 1 || isByWeight(p.item)) && <span className="text-xs text-stone-500 tabular-nums">{isByWeight(p.item) ? qtyLabel(p.quantity, true) : p.quantity}</span>}
                   <span className="text-sm font-semibold text-stone-700 tabular-nums w-20 text-right">
-                    {(p.item.menuItem.price * p.quantity).toFixed(2)} ₼
+                    {lineMoney(p.item.menuItem.price, p.quantity).toFixed(2)} ₼
                   </span>
                 </button>
               );
@@ -158,8 +159,8 @@ export default function SplitBill({ order, tableLabel, busy, onCancel, onConfirm
                     <div className="space-y-0.5">
                       {p.items.map((oi, j) => (
                         <div key={j} className="flex justify-between text-xs text-stone-700">
-                          <span className="truncate pr-2">{oi.menuItem.name}{oi.quantity !== 1 ? ` ×${oi.quantity}` : ''}</span>
-                          <span className="tabular-nums">{(oi.menuItem.price * oi.quantity).toFixed(2)}</span>
+                          <span className="truncate pr-2">{oi.menuItem.name}{isByWeight(oi) ? ` ${qtyLabel(oi.quantity, true)}` : oi.quantity !== 1 ? ` ×${oi.quantity}` : ''}</span>
+                          <span className="tabular-nums">{lineMoney(oi.menuItem.price, oi.quantity).toFixed(2)}</span>
                         </div>
                       ))}
                       {p.charge > 0 && (

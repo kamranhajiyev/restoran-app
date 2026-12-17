@@ -668,3 +668,14 @@ itself took 0.4 s, but as the owner 5.2 s: the row rules on orders and
 order_items called get_my_company_id() and is_superadmin() for every row.
 Migration 20261126 wraps them in "(select ...)" so they run once per read:
 0.8 s. Same rules, same people allowed.
+
+## Natiq, Test Restoran PR, 2026-12-16: Çipura's "Çəki ilə satılır" would not stay
+
+Natiq added Çipura, then opened Düzəlt and ticked "Çəki ilə satılır". The save
+said done, but the tick was gone; it stuck only after a few tries. A dish just
+added went into the menu list with no byWeight at all (undefined = "not read"),
+so the next save of the edit form sent its row in a batch without the
+by_weight column, and the database kept false. The database log showed those
+saves going out without the column. newMenuItem now gives a new dish
+byWeight: false (and ingredients: null) when the page has read those columns,
+so the edit is sent with them.

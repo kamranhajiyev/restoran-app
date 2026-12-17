@@ -237,9 +237,11 @@ function paint(ctx: CanvasRenderingContext2D, lines: Line[], logo: HTMLCanvasEle
       // a real printer (Natiq, 2026-11-23). Only the quantity, the lead and the
       // word ŞƏRH stay heavy.
       case 'item': {
-        const f = font(KITCHEN_ITEM, 600);
-        text(st.qty, PAD_X, y + 36, font(40, 800));
-        for (const r of wrapToWidth(st.name, INNER - QTY_W, measure(f))) { text(r, PAD_X + QTY_W, y + 36, f); y += 44; }
+        const f = font(KITCHEN_ITEM, 600), fq = font(40, 800);
+        text(st.qty, PAD_X, y + 36, fq);
+        // A weight ("0.35 kq") is wider than "2x": the name moves over for it.
+        const qw = Math.max(QTY_W, measure(fq)(st.qty) + 14);
+        for (const r of wrapToWidth(st.name, INNER - qw, measure(f))) { text(r, PAD_X + qw, y + 36, f); y += 44; }
         y += 6; break;
       }
       case 'mod': {

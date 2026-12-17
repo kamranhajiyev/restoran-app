@@ -80,6 +80,15 @@ jobs:
             site="$URL"
           fi
           node scripts/pick-database.mjs "$site" >> "$GITHUB_ENV"
+          echo "SITE=$site" >> "$GITHUB_ENV"
+
+      # A test APK is numbered one above the newest release, or it asks to
+      # update to the real one (scripts/test-version.mjs). A release, or a build
+      # for production, keeps package.json's number.
+      - name: Number a test build
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/test-version.mjs "$SITE"
 
       # Only the two public values, as in desktop.yml: the service-role key
       # must never be near a build that goes onto a restaurant's phone.

@@ -16,6 +16,7 @@ import { noteLines } from './order-note';
 import { rasterize, type Line } from './raster';
 import { ticketFontReady } from './ticket-font';
 import { formatDayMonthTime } from './dates';
+import { ticketQty } from './weight';
 
 // Dish names a step up from `big`, wider as well as taller, so the cook can read
 // them at arm's length. Wrapped to fewer columns to make room.
@@ -100,8 +101,9 @@ export async function buildStationTicketRaster(p: TicketPayload, tableName?: (id
     // A hairline between dishes says which notes are whose.
     if (!first) lines.push({ text: '', style: { k: 'hr' } });
     first = false;
-    itemRows(`${r.qty}x`, r.name, ITEM_COLS).forEach((row, n) => lines.push({ text: row, scale: ITEM_SCALE,
-      style: n === 0 ? { k: 'item', qty: `${r.qty}x`, name: r.name } : skip }));
+    const qty = ticketQty(r.qty, r.kind === 'dish' && r.kg);
+    itemRows(qty, r.name, ITEM_COLS).forEach((row, n) => lines.push({ text: row, scale: ITEM_SCALE,
+      style: n === 0 ? { k: 'item', qty, name: r.name } : skip }));
     if (r.kind === 'dish' && r.modifiers) lines.push({ text: `    ${r.modifiers}`, style: { k: 'mod', lead: '→ ', text: r.modifiers } });
   }
 

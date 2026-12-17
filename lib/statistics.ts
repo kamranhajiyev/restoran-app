@@ -13,6 +13,7 @@ import { businessDay, dayOfWeek, tzHour, type CompanySettings } from './business
 import { orderPlaceKind, PLACE_WORDS } from './order-place';
 import type { PlaceSale } from './place-sales';
 import { returnTotals, type SaleReturn } from './returns';
+import { lineMoney } from './weight';
 
 /** What one unit costs, by menu item id and by variant id. An item without its
  *  own cost takes the average of its sizes' costs. No cost → no key. */
@@ -112,13 +113,13 @@ export function sellersAfterReturns(map: Record<string, { orders: number; rev: n
 export function categoryReport(paid: Order[], menu: MenuItem[], costs: Record<string, number>, returns: SaleReturn[] = []) {
   const map: Record<string, { rev: number; cost: number }> = {};
   paid.forEach(o => {
-    const gross = o.items.reduce((s, i) => s + i.menuItem.price * i.quantity, 0);
+    const gross = o.items.reduce((s, i) => s + lineMoney(i.menuItem.price, i.quantity), 0);
     const ratio = gross > 0 ? (orderTotal(o) - orderServiceCharge(o)) / gross : 1;
     o.items.forEach(oi => {
       const menuItem = menu.find(m => m.id === oi.menuItem.id);
       const cat = menuItem?.category || oi.menuItem.category || 'Digər';
       if (!map[cat]) map[cat] = { rev: 0, cost: 0 };
-      map[cat].rev += oi.menuItem.price * oi.quantity * ratio;
+      map[cat].rev += lineMoney(oi.menuItem.price, oi.quantity) * ratio;
       map[cat].cost += (costs[oi.menuItem.id] ?? 0) * oi.quantity;
     });
   });

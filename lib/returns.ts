@@ -7,6 +7,7 @@
 import { round2 } from '@/components/seller/order-format';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { orderLabel } from './order-label';
+import { lineMoney, roundQty } from './weight';
 
 export interface ReturnLine { menuItemId: string | null; variantId: string | null; name: string; qty: number; price: number }
 export interface SaleReturn {
@@ -164,7 +165,8 @@ export function saleForReturn(
   items: { menuItemId: string; variantId: string | null; name: string; qty: number; price: number }[],
   returned: { menuItemId: string | null; variantId: string | null; qty: number; price?: number }[],
 ): SaleForReturn {
-  const gross = items.reduce((s, i) => s + i.qty * i.price, 0);
+  // Each line to the qəpik, as the till and record_return() count it (lib/weight).
+  const gross = items.reduce((s, i) => s + lineMoney(i.price, i.qty), 0);
   const factor = order.discountAmount && gross > 0 ? Math.max(0, (gross - order.discountAmount) / gross) : 1;
   const key = (id: string | null, v: string | null) => `${id}:${v ?? ''}`;
   const groups = new Map<string, { line: SaleForReturn['lines'][number]; sold: number; gross: number; backQty: number; backSum: number }>();
@@ -173,8 +175,8 @@ export function saleForReturn(
     const g = groups.get(k);
     // Sold at two prices: each unit is worth their average, so all of them
     // together give back what was paid (the dearer price gave back more).
-    if (g) { g.sold += i.qty; g.gross += i.qty * i.price; }
-    else groups.set(k, { line: { menuItemId: i.menuItemId, variantId: i.variantId, name: i.name, left: 0, price: 0 }, sold: i.qty, gross: i.qty * i.price, backQty: 0, backSum: 0 });
+    if (g) { g.sold = roundQty(g.sold + i.qty); g.gross += lineMoney(i.price, i.qty); }
+    else groups.set(k, { line: { menuItemId: i.menuItemId, variantId: i.variantId, name: i.name, left: 0, price: 0 }, sold: i.qty, gross: lineMoney(i.price, i.qty), backQty: 0, backSum: 0 });
   }
   for (const r of returned) {
     const g = groups.get(key(r.menuItemId, r.variantId));

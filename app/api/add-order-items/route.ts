@@ -13,7 +13,7 @@ interface IncomingItem {
   // column default mints one.
   id?: string;
   // price already includes every selected modifier — the client folds them in.
-  menuItem: { id: string | number; name: string; price: number };
+  menuItem: { id: string | number; name: string; price: number; byWeight?: boolean };
   quantity: number;
   modifiers?: string;
   modifiersDetail?: SelectedModifier[];
@@ -69,6 +69,7 @@ export async function POST(req: NextRequest) {
     menu_item_name: String(oi.menuItem.name),
     menu_item_price: Number(oi.menuItem.price),
     quantity: Number(oi.quantity),
+    by_weight: !!oi.menuItem.byWeight,
     modifiers: oi.modifiers ?? null,
     modifiers_detail: oi.modifiersDetail ?? null,
     variant_id: oi.variantId ?? null,

@@ -77,3 +77,27 @@ describe('admin', () => {
     expect(admin).toMatch(/if \(!addWin \|\| addWinBarcodeOwner\) return;/);
   });
 });
+
+// 2026-12-17: a dish added here, then opened in Düzəlt and ticked "Çəki ilə
+// satılır", was not saved: the new dish said nothing about weight, which reads
+// as "not read", and saveMenu leaves a not-read field alone. Yeməyin tərkibi
+// typed the same way was lost too.
+describe('a new item, opened in Düzəlt straight away', () => {
+  it('says it is not by weight and has no text, so a tick or a text saves', () => {
+    const item = newMenuItem({ ...base, weightLoaded: true, ingredientsLoaded: true }, 'x')!;
+    expect(item.byWeight).toBe(false);
+    expect(item.ingredients).toBeNull();
+  });
+
+  it('says nothing where the database has no such column', () => {
+    const item = newMenuItem({ ...base, weightLoaded: false, ingredientsLoaded: false }, 'x')!;
+    expect('byWeight' in item).toBe(false);
+    expect('ingredients' in item).toBe(false);
+  });
+
+  it('both ways of adding pass what the database has', () => {
+    const calls = admin.match(/newMenuItem\(\{[^}]*\}\)/g) ?? [];
+    expect(calls.length).toBe(2);
+    for (const c of calls) expect(c).toMatch(/weightLoaded, ingredientsLoaded/);
+  });
+});

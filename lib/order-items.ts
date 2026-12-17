@@ -14,6 +14,8 @@ export interface OrderItemRow {
   removed_at?: string | null;
   removed_by?: string | null;
   menu_price?: number | string | null;
+  // Absent on a database without 20261127_sell_by_weight.sql: read as pieces.
+  by_weight?: boolean | null;
 }
 
 export function mapOrderItem(oi: OrderItemRow): OrderItem {
@@ -25,8 +27,11 @@ export function mapOrderItem(oi: OrderItemRow): OrderItem {
       price: Number(oi.menu_item_price),
       category: '',
       available: true,
+      ...(oi.by_weight ? { byWeight: true } : {}),
     },
-    quantity: oi.quantity,
+    // numeric(10,3): a weight such as 0.350 kq; Number() also reads it if it
+    // ever comes back as text.
+    quantity: Number(oi.quantity),
     modifiers: oi.modifiers ?? undefined,
     modifiersDetail: oi.modifiers_detail ?? undefined,
     variantId: oi.variant_id ?? undefined,

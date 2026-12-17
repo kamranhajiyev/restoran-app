@@ -64,7 +64,8 @@ describe('split request', () => {
 
   it('refuses a request that is not one', () => {
     expect(cleanSplitParts(null)).toBeNull();
-    expect(cleanSplitParts([{ orderId: 'B', lines: [{ id: 'cap', quantity: 1.5, newId: 'x' }] }])).toBeNull();
+    expect(cleanSplitParts([{ orderId: 'B', lines: [{ id: 'cap', quantity: Number.NaN, newId: 'x' }] }])).toBeNull();
+    expect(cleanSplitParts([{ orderId: 'B', lines: [{ id: 'cap', quantity: -0.35, newId: 'x' }] }])).toBeNull();
     expect(cleanSplitParts([{ orderId: 'B', lines: [{ id: 'cap', quantity: 0, newId: 'x' }] }])).toBeNull();
     expect(cleanSplitParts([{ orderId: 'B', lines: [] }])).toBeNull();
   });

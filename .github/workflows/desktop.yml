@@ -93,6 +93,17 @@ jobs:
           PROD_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
         run: node scripts/pick-database.mjs "$URL" >> "$GITHUB_ENV"
 
+      # A test exe is numbered one above the newest release, or it opens on
+      # "Yeni versiya hazırdır" and swaps itself for the real one
+      # (scripts/test-version.mjs). A tag's build keeps its own number.
+      - name: Number a test build
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        shell: bash
+        env:
+          URL: ${{ inputs.url }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/test-version.mjs "$URL"
+
       - name: Build installer
         run: |
           npm run desktop:till

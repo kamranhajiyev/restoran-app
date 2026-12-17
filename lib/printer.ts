@@ -10,6 +10,7 @@ import { splitItemNote } from './item-note';
 import { isValidIp } from './station-printer';
 import { installAndroidBridge } from './android-bridge';
 import { formatDateTime } from './dates';
+import { isByWeight, lineMoney, qtyLabel, roundQty } from './weight';
 import { dishesTotal, orderServiceCharge } from './service-charge';
 import { orderTotal } from '@/components/seller/order-format';
 import { cashGiven } from './cash-given';
@@ -466,11 +467,15 @@ export function itemLines(order: Order): Line[] {
 
 /** A shop's line: what it is, how many, the price of one. `base` and `note`
  *  are the name split from its modifier, so the paper sets the note in italics. */
-export interface ShopRow { name: string; qty: number; price: number; base?: string; note?: string }
+export interface ShopRow {
+  name: string; qty: number; price: number; base?: string; note?: string;
+  /** Sold by weight (lib/weight): qty is kq and price is per kq. */
+  kg?: boolean;
+}
 
 // "10 əd", not "10.000 əd": the zeros a scale would print say nothing for a
-// count. Kept to three places for the kq selling SHOP-MODE.md plans.
-export const qtyText = (q: number) => `${Number(q.toFixed(3))} əd`;
+// count. A weight reads "0.35 kq" (lib/weight qtyLabel), to the gram.
+export const qtyText = (q: number, kg?: boolean) => qtyLabel(q, kg);
 
 const QTY_COL = 8;
 const MONEY_COL = 9;
@@ -495,14 +500,14 @@ export function shopItemLines(rows: ShopRow[], nameHead = 'Malın adı'): Line[]
   rows.forEach((r, i) => {
     // The new paper parts items by space alone (2026-11-20).
     if (i > 0) lines.push({ text: '', rule: true, style: { k: 'skip' } });
-    const nums = qtyText(r.qty).padStart(QTY_COL) + plain(r.price).padStart(MONEY_COL) + plain(r.price * r.qty).padStart(MONEY_COL);
+    const nums = qtyText(r.qty, r.kg).padStart(QTY_COL) + plain(r.price).padStart(MONEY_COL) + plain(lineMoney(r.price, r.qty)).padStart(MONEY_COL);
     const name = wrap(r.name, WIDTH);
     const last = name[name.length - 1];
     // One space at least between a name and its quantity.
     const shares = last.length < NAME_COL;
     const texts = [...(shares ? name.slice(0, -1) : name), (shares ? last : '').padEnd(NAME_COL) + nums];
     // The whole item is drawn by its first line; the rest are its plain wording.
-    const cols: Line['style'] = { k: 'cols', cells: [r.base ?? r.name, String(Number(r.qty.toFixed(3))), plain(r.price), plain(r.price * r.qty)], note: r.note };
+    const cols: Line['style'] = { k: 'cols', cells: [r.base ?? r.name, r.kg ? qtyLabel(r.qty, true) : String(roundQty(r.qty)), plain(r.price), plain(lineMoney(r.price, r.qty))], note: r.note };
     texts.forEach((text, n) => lines.push({ text, style: n === 0 ? cols : { k: 'skip' } }));
   });
   return lines;
@@ -519,13 +524,14 @@ export function orderShopRows(order: Order): ShopRow[] {
     const { options } = splitItemNote(item.modifiers);
     const key = [item.menuItem.id, item.variantId ?? '', options ?? '', item.menuItem.price].join('|');
     const same = rows.get(key);
-    if (same) { same.qty += quantity; continue; }
+    if (same) { same.qty = roundQty(same.qty + quantity); continue; }
     rows.set(key, {
       name: options ? `${item.menuItem.name} (${options})` : item.menuItem.name,
       qty: quantity,
       price: item.menuItem.price,
       base: item.menuItem.name,
       note: options,
+      ...(isByWeight(item) ? { kg: true } : {}),
     });
   }
   return [...rows.values()];

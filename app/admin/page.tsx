@@ -32,7 +32,7 @@ import {
   fetchTables, createTable, updateTable, updateTableLayout, deleteTable, moveTableToHall, fetchCompanySlug,
   fetchHalls, createHall, renameHall, deleteHall, saveHallOrder, adoptOrphanTables, fetchTablesOrNull, fetchHallsOrNull,
   fetchTablesEnabled, setTablesEnabled,
-  fetchDeliveryEnabled, setDeliveryEnabled, fetchCompanyKind, menuHasBarcode, menuHasIngredients, fetchStockLimits, fetchBalances, fetchReturnsOrNull, fetchFinanceExpense, fetchSaleLabelsOrNull,
+  fetchDeliveryEnabled, setDeliveryEnabled, fetchCompanyKind, menuHasBarcode, menuHasIngredients, menuHasByWeight, fetchStockLimits, fetchBalances, fetchReturnsOrNull, fetchFinanceExpense, fetchSaleLabelsOrNull,
   fetchQrEnabled, setQrEnabled, fetchMenuOnly, setMenuOnly,
   fetchKassaEnabled, setKassaEnabled,
   fetchCompanyProfile, updateMyCompanyProfile, fetchMyUsername, updateOwnerAccount, verifyPassword,
@@ -70,6 +70,7 @@ import OrderTypesPanel from '@/components/OrderTypesPanel';
 import ServiceChargePanel from '@/components/ServiceChargePanel';
 import { orderServiceCharge } from '@/lib/service-charge';
 import { itemSalesAfterReturns } from '@/lib/item-sales';
+import { isByWeight, qtyLabel, roundQty, soldLabel, weighedItem } from '@/lib/weight';
 import { costMap, ordersInDays, payAfterReturns, placesAfterReturns } from '@/lib/statistics';
 import {
   EMPTY_STATS_REPORT, reportByHour, reportByWeekday, reportCategories, reportItemSales, reportPay, reportPlaces,
@@ -159,7 +160,7 @@ type ChartPreset = 'bugün' | '7g' | '30g' | 'ay' | '6ay' | '1il';
 type FormVariant = { id: string; name: string; price: string; costPrice: string; barcode: string };
 
 function emptyForm(cat: string) {
-  return { name: '', price: '', costPrice: '', barcode: '', ingredients: '', category: cat, image: '', stationId: '', kind: 'meal' as ItemKind, hasVariants: false, variants: [] as FormVariant[], modifierGroupIds: [] as string[], modifiersKnown: true, setItems: [] as { id: string; qty: string; variantId: string }[], setKnown: true };
+  return { name: '', price: '', costPrice: '', barcode: '', ingredients: '', byWeight: false, category: cat, image: '', stationId: '', kind: 'meal' as ItemKind, hasVariants: false, variants: [] as FormVariant[], modifierGroupIds: [] as string[], modifiersKnown: true, setItems: [] as { id: string; qty: string; variantId: string }[], setKnown: true };
 }
 
 const AZ_MON_SHORT = ['Yan','Fev','Mar','Apr','May','İyn','İyl','Avq','Sen','Okt','Noy','Dek'];
@@ -446,7 +447,7 @@ function AnalizPanel({ rows, from, to }: { rows: AnalizRow[]; from: string; to: 
               <tr className="text-left text-xs text-stone-500 border-b border-stone-100">
                 {th('name', 'Məhsul')}
                 {th('category', 'Kateqoriya')}
-                {th('qty', 'Ədəd', true)}
+                {th('qty', 'Miqdar', true)}
                 {th('total', 'Cəmi', true, 'Təklikdə və setlərin içində satılanların cəmi')}
                 {th('rev', 'Satış', true)}
                 {th('share', 'Pay', true)}
@@ -473,7 +474,7 @@ function AnalizPanel({ rows, from, to }: { rows: AnalizRow[]; from: string; to: 
                       {r.orphan && <span className="ml-1.5 text-[10px] bg-stone-100 text-stone-500 px-1.5 py-0.5 rounded">Menyuda yoxdur</span>}
                     </td>
                     <td className="px-3 py-2.5 min-w-[100px]">{isSize ? '' : r.category}</td>
-                    <td className="px-3 py-2.5 text-right whitespace-nowrap">{dead ? '—' : r.qty}</td>
+                    <td className="px-3 py-2.5 text-right whitespace-nowrap">{dead ? '—' : r.kg ? qtyLabel(r.qty, true) : r.qty}</td>
                     <td className="px-3 py-2.5 text-right whitespace-nowrap">
                       {gone ? '—' : r.inSets > 0 ? (
                         <>
@@ -621,6 +622,8 @@ function AdminPageContent() {
   const [barcodesLoaded, setBarcodesLoaded] = useState(false);
   // Yeməyin tərkibi (lib/ingredients): asked of the database, as the barcode is.
   const [ingredientsLoaded, setIngredientsLoaded] = useState(false);
+  // Çəki ilə satılır (lib/weight): only where the database has the column.
+  const [weightLoaded, setWeightLoaded] = useState(false);
   // Az qalan mal (lib/low-stock): how many of a shop's products are below
   // their limit — the red number on Anbar. Read again on every tab change, so
   // a limit set in Anbar shows as soon as the owner looks elsewhere.
@@ -1106,6 +1109,7 @@ function AdminPageContent() {
       fetchCompanyKind().then(k => { if (k) setKind(k); });
       menuHasBarcode().then(setBarcodesLoaded);
       menuHasIngredients().then(setIngredientsLoaded);
+      menuHasByWeight().then(setWeightLoaded);
     });
     return () => authSub.subscription.unsubscribe();
   }, [router]);
@@ -1808,6 +1812,7 @@ function AdminPageContent() {
       costPrice: item.costPrice ? String(item.costPrice) : '',
       barcode: item.barcode ?? '',
       ingredients: item.ingredients ?? '',
+      byWeight: !!item.byWeight,
       category: item.category,
       image: item.image ?? '',
       stationId: item.stationId ?? '',
@@ -1904,6 +1909,11 @@ function AdminPageContent() {
       image: form.image || undefined,
       stationId: form.stationId || null,
       kind: form.kind,
+      // Çəki ilə satılır (lib/weight). Undefined where the database has no such
+      // column, or the dish was read without it: saveMenu then leaves it alone.
+      // A set is sold by the piece.
+      byWeight: weightLoaded && (!editingId || menu.find(m => m.id === editingId)?.byWeight !== undefined)
+        ? form.byWeight && form.kind !== 'set' : undefined,
       // Undefined leaves the dish's links alone (saveMenu): what the form shows is
       // only an answer when both the sets and this dish's links loaded. Sets
       // deleted since the form opened are dropped by saveMenu.
@@ -1958,7 +1968,7 @@ function AdminPageContent() {
 
   function submitQuickAdd(cat: string) {
     if (quickAdd.cat !== cat) return;
-    const item = newMenuItem({ name: quickAdd.name, price: quickAdd.price, category: cat, kindFilter, isShop, setsLoaded, modifiersLoaded, barcodesLoaded });
+    const item = newMenuItem({ name: quickAdd.name, price: quickAdd.price, category: cat, kindFilter, isShop, setsLoaded, modifiersLoaded, barcodesLoaded, weightLoaded, ingredientsLoaded });
     if (!item) return;
     const updated = [...menu, item];
     setMenu(updated);
@@ -1978,7 +1988,7 @@ function AdminPageContent() {
   const addWinBarcodeOwner = addWin && isShop && barcodesLoaded ? barcodeOwner(menu, addWin.barcode, { itemId: null }) : null;
   function submitAddWindow() {
     if (!addWin || addWinBarcodeOwner) return;
-    const item = newMenuItem({ name: addWin.name, price: addWin.price, category: addWin.cat, barcode: addWin.barcode, kindFilter, isShop, setsLoaded, modifiersLoaded, barcodesLoaded });
+    const item = newMenuItem({ name: addWin.name, price: addWin.price, category: addWin.cat, barcode: addWin.barcode, kindFilter, isShop, setsLoaded, modifiersLoaded, barcodesLoaded, weightLoaded, ingredientsLoaded });
     if (!item) return;
     const updated = [...menu, item];
     setMenu(updated);
@@ -2631,16 +2641,30 @@ function AdminPageContent() {
           <span className="text-sm text-stone-700">Variantlar var (ölçü, növ…)</span>
         </label>
 
+        {/* Çəki ilə satılır (lib/weight): the price is per 1 kq and the till takes
+            a weight (0,350). Not for a set, which is sold by the piece. */}
+        {weightLoaded && form.kind !== 'set' && (
+          <label className="flex items-start gap-2 cursor-pointer select-none">
+            <input type="checkbox" checked={form.byWeight}
+              onChange={e => setForm(f => ({ ...f, byWeight: e.target.checked }))}
+              className="rounded accent-primary-800 mt-0.5" />
+            <span className="text-sm text-stone-700">
+              Çəki ilə satılır
+              <span className="block text-xs text-stone-500">Qiymət 1 kq üçündür. Kassada çəki yazılır, məs. 0,350 kq.</span>
+            </span>
+          </label>
+        )}
+
         {!form.hasVariants ? (
           <div className="grid grid-cols-3 gap-3 items-end">
             <div>
-              <label className="text-xs font-medium text-stone-600 mb-1.5 block">Qiymət (₼)</label>
+              <label className="text-xs font-medium text-stone-600 mb-1.5 block">{form.byWeight && form.kind !== 'set' ? 'Qiymət (₼ / 1 kq)' : 'Qiymət (₼)'}</label>
               <input type="number" placeholder="0.00" step="0.01" min="0" value={form.price}
                 onChange={e => setForm(f => ({ ...f, price: e.target.value }))}
                 className="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-700 bg-white" required />
             </div>
             <div>
-              <label className="text-xs font-medium text-stone-600 mb-1.5 block">Maya dəyəri (₼)</label>
+              <label className="text-xs font-medium text-stone-600 mb-1.5 block">{form.byWeight && form.kind !== 'set' ? 'Maya dəyəri (₼ / 1 kq)' : 'Maya dəyəri (₼)'}</label>
               <input type="number" placeholder="0.00" step="0.01" min="0" value={form.costPrice}
                 onChange={e => setForm(f => ({ ...f, costPrice: e.target.value }))}
                 className="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-700 bg-white" />
@@ -2732,7 +2756,7 @@ function AdminPageContent() {
           <div>
             <label className="text-xs font-medium text-stone-600 mb-1.5 block">
               Resept
-              <span className="text-stone-400 font-normal ml-1">— 1 ədəd satılanda anbardan çıxılır. Boş saxlasanız, anbara təsir etmir</span>
+              <span className="text-stone-400 font-normal ml-1">— {form.byWeight ? '1 kq' : '1 ədəd'} satılanda anbardan çıxılır. Boş saxlasanız, anbara təsir etmir</span>
             </label>
             {recipe.state === 'loading' && <p className="text-xs text-stone-400">Yüklənir…</p>}
             {recipe.state === 'failed' && (
@@ -2966,8 +2990,8 @@ function AdminPageContent() {
   // Counted by lib/item-sales, the same function Tarixçə's Məhsullar list uses.
   // A unit's cost is fixed per item and per size, so cost is qty × unit cost.
   const soldItems = itemSalesAfterReturns(reportItemSales(report), backs, menu).items;
-  const itemMap: Record<string, { name: string; cat: string; qty: number; rev: number; cost: number }> =
-    Object.fromEntries(soldItems.map(s => [s.id, { name: s.name, cat: s.category, qty: s.qty, rev: s.rev, cost: (menuCostMap[s.id] ?? 0) * s.qty }]));
+  const itemMap: Record<string, { name: string; cat: string; qty: number; rev: number; cost: number; kg: boolean }> =
+    Object.fromEntries(soldItems.map(s => [s.id, { name: s.name, cat: s.category, qty: roundQty(s.qty), rev: s.rev, cost: (menuCostMap[s.id] ?? 0) * s.qty, kg: weighedItem(menu, s.id) }]));
   // More came back than was sold: in Analiz (it adds up), not a top seller.
   const topItemsSorted = Object.values(itemMap).filter(s => s.qty > 0).sort((a, b) => {
     if (topSort === 'profit') return (b.rev - b.cost) - (a.rev - a.cost);
@@ -3041,6 +3065,8 @@ function AdminPageContent() {
       : menuCostMap[id] === undefined;
     const row = analizRow(name, category, s, hidden, noCost, orphan, inSets[id] ?? 0);
     if (variants.length > 0 || sizes.length > 1) row.sizes = sizes;
+    // Weighed (lib/weight): the row and its sizes count kq.
+    if (itemMap[id]?.kg ?? weighedItem(menu, id)) { row.kg = true; sizes.forEach(z => { z.kg = true; }); }
     analizRows.push(row);
   };
   menu.forEach(m => pushAnaliz(m.id, m.name, m.category || 'Digər', m.variants ?? [], !m.available, false));
@@ -3772,13 +3798,13 @@ function AdminPageContent() {
                                 <span className="text-sm font-semibold text-green-600">{profit.toFixed(2)} ₼</span>
                               )}
                               {topSort === 'qty' && (
-                                <span className="text-sm font-semibold text-primary-700">{item.qty} ədəd</span>
+                                <span className="text-sm font-semibold text-primary-700">{soldLabel(item.qty, item.kg)}</span>
                               )}
                               {topSort === 'rev' && (
                                 <span className="font-semibold text-stone-800 text-sm">{item.rev.toFixed(2)} ₼</span>
                               )}
                               <span className="text-xs text-stone-400">
-                                {topSort !== 'qty' && `${item.qty} ədəd`}
+                                {topSort !== 'qty' && soldLabel(item.qty, item.kg)}
                                 {topSort !== 'rev' && topSort !== 'qty' && ` · ${item.rev.toFixed(2)} ₼`}
                               </span>
                             </div>
@@ -4058,7 +4084,7 @@ function AdminPageContent() {
                                     {r.lines.map((l, i) => (
                                       <div key={i} className="grid grid-cols-[1fr_80px_80px] gap-2 text-sm text-stone-700 py-0.5">
                                         <span className="min-w-0 truncate">{l.name}</span>
-                                        <span className="text-right tabular-nums">×{l.qty}</span>
+                                        <span className="text-right tabular-nums">{weighedItem(menu, l.menuItemId ?? '') ? qtyLabel(l.qty, true) : `×${l.qty}`}</span>
                                         <span className="text-right tabular-nums">{(l.qty * l.price).toFixed(2)} ₼</span>
                                       </div>
                                     ))}
@@ -4232,7 +4258,7 @@ function AdminPageContent() {
                                 return by.length > 0 ? ` — ${by.join(', ')}` : '';
                               })()}
                               {' · '}
-                              {order.removedItems!.map(oi => `${oi.menuItem.name} ×${oi.quantity}`).join(', ')}
+                              {order.removedItems!.map(oi => `${oi.menuItem.name} ${isByWeight(oi) ? qtyLabel(oi.quantity, true) : `×${oi.quantity}`}`).join(', ')}
                             </p>
                           )}
                           {order.status === 'ləğv edildi' && (

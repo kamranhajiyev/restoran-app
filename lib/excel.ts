@@ -7,6 +7,7 @@ import { orderClosedAt } from '@/lib/order-items';
 import { orderLabel } from './order-label';
 import { itemKind, KIND_LABEL, withSets, type ItemKind } from './set-items';
 import { formatDate, formatDateTime } from './dates';
+import { isByWeight, weightText } from './weight';
 
 // ─── Export ───────────────────────────────────────────────────────────────────
 
@@ -79,7 +80,8 @@ export function exportOrdersExcel(orders: Order[], timezone: string, courierName
       // than a placeholder, and it keeps the column sortable as a date.
       'Bağlanma': closed ? formatDateTime(closed, timezone) : '',
       'Status': o.status,
-      'Məhsullar': o.items.map(i => `${i.menuItem.name} x${i.quantity}`).join(', '),
+      // A weighed line says its weight: "Çipura 0.35 kq", not "x0.35" (lib/weight).
+      'Məhsullar': o.items.map(i => isByWeight(i) ? `${i.menuItem.name} ${weightText(i.quantity)} kq` : `${i.menuItem.name} x${i.quantity}`).join(', '),
       'Endirim (₼)': o.discountAmount ?? 0,
       // Already inside Cəmi; its own column so the owner can add it up.
       'Xidmət haqqı (₼)': orderServiceCharge(o),
@@ -117,6 +119,8 @@ export interface AnalizRow {
   hidden: boolean;
   noCost: boolean;
   orphan: boolean;
+  /** Çəki ilə satılır: qty is kq, not pieces (lib/weight). */
+  kg?: boolean;
   sizes?: AnalizRow[]; // per-variant breakdown; the row itself holds their total
 }
 
@@ -133,8 +137,10 @@ export function exportAnalizExcel(rows: AnalizRow[], from: string, to: string): 
   const sheet = rows.flatMap(r => (r.sizes?.length ? (unsized(r) > 0 ? [...r.sizes, inSetsRow(r)] : r.sizes) : [r])).map(r => ({
     'Məhsul': r.name,
     'Kateqoriya': r.category,
-    'Ədəd': r.qty,
-    'Cəmi (ədəd)': withSets(r),
+    'Miqdar': r.qty,
+    'Cəmi': withSets(r),
+    // Kilos and pieces in one column: the unit beside each, so nobody adds them up blind.
+    'Vahid': r.kg ? 'kq' : 'ədəd',
     'Satış (₼)': r2(r.rev),
     'Pay (%)': r2(r.share * 100),
     'Maya (₼)': r.noCost ? '' : r2(r.cost),
@@ -143,10 +149,10 @@ export function exportAnalizExcel(rows: AnalizRow[], from: string, to: string): 
     'Qeyd': [r.hidden && 'Gizli', r.noCost && 'Maya qeyd edilməyib', r.orphan && 'Menyuda yoxdur'].filter(Boolean).join(', '),
   }));
   const ws = XLSX.utils.json_to_sheet(sheet.length ? sheet : [{
-    'Məhsul': '', 'Kateqoriya': '', 'Ədəd': '', 'Cəmi (ədəd)': '', 'Satış (₼)': '', 'Pay (%)': '',
+    'Məhsul': '', 'Kateqoriya': '', 'Miqdar': '', 'Cəmi': '', 'Vahid': '', 'Satış (₼)': '', 'Pay (%)': '',
     'Maya (₼)': '', 'Mənfəət (₼)': '', 'Marja (%)': '', 'Qeyd': '',
   }]);
-  ws['!cols'] = [{ wch: 28 }, { wch: 18 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 26 }];
+  ws['!cols'] = [{ wch: 28 }, { wch: 18 }, { wch: 12 }, { wch: 12 }, { wch: 8 }, { wch: 12 }, { wch: 10 }, { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 26 }];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Analiz');
   XLSX.writeFile(wb, `analiz-${from}_${to}.xlsx`);

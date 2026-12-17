@@ -3,6 +3,7 @@
 
 import { isOrderOpen, type Order, type OrderStatus } from '@/types';
 import { orderServiceCharge } from '@/lib/service-charge';
+import { lineMoney } from '@/lib/weight';
 
 // One set for the till and admin alike. Fixed colours, never the brand's: with a
 // dark brand "gözləyir" came out the same grey-black as everything else. Each
@@ -59,7 +60,8 @@ export function round2(n: number): number {
 
 // The dishes, plus the Xidmət haqqı (lib/service-charge), less a discount.
 export function orderTotal(order: Order): number {
-  const gross = order.items.reduce((s, oi) => s + oi.menuItem.price * oi.quantity, 0);
+  // Each line to the qəpik, as the screen shows it (lib/weight lineMoney).
+  const gross = order.items.reduce((s, oi) => s + lineMoney(oi.menuItem.price, oi.quantity), 0);
   return round2(gross + orderServiceCharge(order) - (order.discountAmount ?? 0));
 }
 
