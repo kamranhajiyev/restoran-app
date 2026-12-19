@@ -1,0 +1,56 @@
+// "Menyu ölçüsü" on the seller page: how big the category buttons and the meal
+// cards are. Kept on the device, not the restaurant: a small tablet and a wide
+// till in the same room need different sizes.
+
+export type MenuSize = 'kicik' | 'orta' | 'boyuk';
+
+export const MENU_SIZES: { id: MenuSize; label: string }[] = [
+  { id: 'kicik', label: 'Kiçik' },
+  { id: 'orta', label: 'Orta' },
+  { id: 'boyuk', label: 'Böyük' },
+];
+
+// Closest to how the menu looked before there was a choice, so no till changes by itself.
+export const DEFAULT_MENU_SIZE: MenuSize = 'boyuk';
+const KEY = 'pos.menuSize';
+
+export function loadMenuSize(): MenuSize {
+  try {
+    const saved = localStorage.getItem(KEY);
+    return MENU_SIZES.find(s => s.id === saved)?.id ?? DEFAULT_MENU_SIZE;
+  } catch { return DEFAULT_MENU_SIZE; }
+}
+
+export function saveMenuSize(size: MenuSize): void {
+  try { localStorage.setItem(KEY, size); } catch { /* private mode */ }
+}
+
+/** Narrowest a card may get, in px. As many fit in a row as the width allows. */
+export const CARD_MIN: Record<MenuSize, number> = { kicik: 104, orta: 132, boyuk: 190 };
+
+/** Never fewer than two in a row, however narrow the phone. */
+export function menuColumns(size: MenuSize): string {
+  return `repeat(auto-fill, minmax(min(${CARD_MIN[size]}px, calc(50% - 8px)), 1fr))`;
+}
+
+/** Small buttons go in two rows, so more categories show without the arrows. */
+export function categoryRows(size: MenuSize, categories: number): 1 | 2 {
+  return size === 'kicik' && categories > 6 ? 2 : 1;
+}
+
+export const MENU_SIZE_CLASSES: Record<MenuSize, {
+  category: string; count: string; grid: string; body: string; name: string; price: string; noPicture: string;
+}> = {
+  kicik: {
+    category: 'text-xs px-2.5 py-1.5 gap-1', count: 'text-[10px] px-1 py-0', grid: 'gap-2 p-2',
+    body: 'p-2', name: 'text-xs', price: 'text-xs', noPicture: 'min-h-14',
+  },
+  orta: {
+    category: 'text-sm px-3 py-1.5 gap-1.5', count: 'text-xs px-1.5 py-0.5', grid: 'gap-2.5 p-3',
+    body: 'p-2.5', name: 'text-sm', price: 'text-sm', noPicture: 'min-h-20',
+  },
+  boyuk: {
+    category: 'text-base px-4 py-2 gap-2', count: 'text-sm px-2 py-0.5', grid: 'gap-3 p-3',
+    body: 'p-3', name: 'text-base', price: 'text-base', noPicture: 'min-h-28',
+  },
+};

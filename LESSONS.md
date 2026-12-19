@@ -429,6 +429,11 @@ Guard: `tests/paper.test.ts` ("every line of a paper is drawn")
 Natiq, 2026-11-22: the seller's Şərh for the cook ("az duzlu") printed on the customer receipt and bill.
 Guard: `tests/paper.test.ts` ("a dish's Şərh stays off the guest's paper")
 
+**With the longest list a customer has, do the buttons stay on the screen, or
+does the whole page scroll them away?**
+Orman Fish, 2026-12-19: with 73 dishes in a category, search, categories, cart and "Sifariş ver" scrolled off the top.
+Guard: `tests/menu-scroll.test.ts`
+
 **When two buttons lead to the same thing, do both do the same thing?**
 MY WAY, 2026-12-13: tapping the red table 8 made a second order beside the open №223 instead of adding to it, as Düzəliş does; the dish went to the kitchen twice.
 Guard: `tests/table-tap.test.ts`

@@ -679,3 +679,14 @@ by_weight column, and the database kept false. The database log showed those
 saves going out without the column. newMenuItem now gives a new dish
 byWeight: false (and ingredients: null) when the page has read those columns,
 so the edit is sent with them.
+
+## Orman Fish, 2026-12-19: hard to go down the menu and choose a meal
+
+Qazan Yeməkləri has 73 dishes. The menu was meant to scroll inside its own box,
+but the page only had a minimum height, so the whole page grew and scrolled:
+search, categories, cart and "Sifariş ver" went off the top. Cards were three in
+a row with a big empty picture box. The menu view is now exactly as tall as the
+screen and only the meals scroll; a dish with no photo is a short card; "Menyu
+ölçüsü" (Kiçik / Orta / Böyük) is kept on the device. On the way, the fixed
+height squashed the cards and cut their prices until the rows got auto-rows-max,
+and pull-to-refresh had to learn to ignore a list that is already scrolled.
