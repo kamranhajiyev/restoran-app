@@ -686,7 +686,8 @@ Qazan Yeməkləri has 73 dishes. The menu was meant to scroll inside its own box
 but the page only had a minimum height, so the whole page grew and scrolled:
 search, categories, cart and "Sifariş ver" went off the top. Cards were three in
 a row with a big empty picture box. The menu view is now exactly as tall as the
-screen and only the meals scroll; a dish with no photo is a short card; "Menyu
-ölçüsü" (Kiçik / Orta / Böyük) is kept on the device. On the way, the fixed
+screen and only the meals scroll; "Menyu ölçüsü" (Kiçik / Orta / Böyük) is kept
+on the device. Cards in one size are all the same height: Kiçik has a small
+photo beside the name, and a missing photo is its first letter. On the way, the fixed
 height squashed the cards and cut their prices until the rows got auto-rows-max,
 and pull-to-refresh had to learn to ignore a list that is already scrolled.

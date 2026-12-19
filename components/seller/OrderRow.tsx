@@ -18,9 +18,11 @@ import { formatTime } from '@/lib/dates';
 // One column rule for the desktop header and every row, so they line up. Below
 // xl (a 1024px till with the side menu open) the fixed columns took all the
 // width and "Sifariş" shrank to nothing (customer screen, 2026-11-03): there
-// the status moves under the order and "Düzəliş" becomes an icon.
+// the status moves under the order and "Düzəliş" becomes an icon. Below lg (an
+// upright tablet) the buttons have no column either: they take a second line,
+// or they lie on top of the order's name (2026-12-19).
 export const ORDER_GRID =
-  'grid grid-cols-[64px_minmax(0,1fr)_260px_96px] gap-3 px-4 xl:grid-cols-[90px_minmax(0,1fr)_130px_310px_110px] xl:gap-4 xl:px-6';
+  'grid grid-cols-[64px_minmax(0,1fr)_96px] gap-3 px-4 lg:grid-cols-[64px_minmax(0,1fr)_260px_96px] xl:grid-cols-[90px_minmax(0,1fr)_130px_310px_110px] xl:gap-4 xl:px-6';
 
 // How much of an order is on the counter. The count is what makes a green row
 // actionable: "hazır" alone doesn't say whether to pick up the whole tray or one
@@ -297,7 +299,7 @@ export function OrderRow({ order, tableLabel, tz, printFailed, unsent, progress,
             <div className="xl:hidden mt-1 pl-5 flex items-center gap-1.5 flex-wrap">{statusBadges}</div>
           </div>
           <div className="hidden xl:flex items-center gap-1.5 flex-wrap">{statusBadges}</div>
-          <div className="flex items-center gap-2 flex-wrap" onClick={e => e.stopPropagation()}>
+          <div className="order-last col-start-2 col-span-2 lg:order-none lg:col-auto lg:col-start-auto flex items-center gap-2 flex-wrap" onClick={e => e.stopPropagation()}>
             {printFailed && (
               <button onClick={onReprint} className="h-11 bg-red-600 hover:bg-red-700 text-white text-sm font-semibold px-4 rounded-lg transition-colors whitespace-nowrap">
                 Yenidən çap

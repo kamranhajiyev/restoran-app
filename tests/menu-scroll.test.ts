@@ -2,7 +2,7 @@
 // so search, categories and "Sifariş ver" went off the top. Only the meals scroll.
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CARD_MIN, categoryRows, loadMenuSize, MENU_SIZES, menuColumns, saveMenuSize } from '@/lib/menu-size';
+import { CARD_MIN, categoryRows, firstLetter, loadMenuSize, MENU_SIZE_CLASSES, MENU_SIZES, menuColumns, saveMenuSize } from '@/lib/menu-size';
 import { pullMayStart } from '@/lib/pull-refresh';
 
 const page = readFileSync('app/seller/page.tsx', 'utf8');
@@ -27,12 +27,29 @@ describe('the menu screen keeps its controls in view', () => {
     // 568x320, 2026-12-19: header, two category rows and the cart bar covered every meal.
     expect(page).toMatch(/<header className=\{`[^`]*view === 'menu' \? '\[@media\(max-height:480px\)\]:hidden'/);
     expect(page).toContain('lg:hidden [@media(max-height:480px)]:hidden fixed bottom-16');
-    expect(page).toContain('aspect-[4/3] [@media(max-height:480px)]:max-h-20');
+    expect(MENU_SIZE_CLASSES.boyuk.picture).toContain('[@media(max-height:480px)]:max-h-20');
     expect(page).toContain('grid-rows-2 [@media(max-height:480px)]:grid-rows-1');
   });
 
   it('the cart bar starts beside the side menu on a tablet, not under it', () => {
     expect(page).toMatch(/fixed bottom-16 md:bottom-0 [^`]*\$\{collapsed \? 'md:left-14' : 'md:left-56'\}/);
+  });
+
+  it("a shop's delivery switch has its own row, so the cart icon stays on a phone", () => {
+    // 390px, 2026-12-19: with the size button in the row the cart ended at 392-536px.
+    expect(page).toMatch(/flex flex-wrap xl:flex-nowrap items-center gap-2 shrink-0">\s*\{!\(isShop/);
+    expect(page).toContain('order-last w-full xl:order-none xl:w-auto');
+  });
+
+  it('photos load with the category, not on scroll: the internet may be gone by then', () => {
+    const grid = page.slice(page.indexOf('ref={menuGridRef}'), page.indexOf('Desktop cart sidebar'));
+    expect(grid).toContain('<img src={tillImage(item.image)}');
+    expect(grid).not.toContain('loading="lazy"');
+  });
+
+  it('the last meals clear the cart bar whenever the bar shows', () => {
+    expect(page).toContain('{(cartCount > 0 || appendOrder) && (');
+    expect(page).toContain("paddingBottom: cartCount > 0 || appendOrder ? '5.5rem'");
   });
 
   it('scrolling back up a list is not a pull to refresh', () => {
@@ -55,16 +72,26 @@ describe('Menyu ölçüsü', () => {
     expect(loadMenuSize()).toBe('boyuk');
   });
 
+  it('cards in one size are all built the same, photo or not', () => {
+    // 73 meals, 3 photos: each photo left its row tall with empty white cards.
+    // The picture box is drawn for every meal; only what is inside it differs.
+    expect(page).toMatch(/\$\{sizeCls\.picture\}`\}>\s*\{item\.image\s*\?[\s\S]*?\{firstLetter\(item\.name\)\}/);
+    expect(firstLetter(' içki')).toBe('İ');
+    expect(firstLetter('şorba')).toBe('Ş');
+    expect(firstLetter('')).toBe('');
+  });
+
   it('works when the browser refuses storage', () => {
     vi.stubGlobal('localStorage', { getItem() { throw new Error('no'); }, setItem() { throw new Error('no'); } });
     expect(() => saveMenuSize('kicik')).not.toThrow();
     expect(loadMenuSize()).toBe('boyuk');
   });
 
-  it('smaller means more cards in a row, and two rows of categories', () => {
-    expect(CARD_MIN.kicik).toBeLessThan(CARD_MIN.orta);
+  it('smaller means more meals on the screen, and two rows of categories', () => {
+    // Kiçik is a low card with the photo beside the name, so it is wider but far shorter.
+    expect(MENU_SIZE_CLASSES.kicik.picture).toContain('h-12');
     expect(CARD_MIN.orta).toBeLessThan(CARD_MIN.boyuk);
-    expect(menuColumns('kicik')).toContain('104px');
+    expect(menuColumns('kicik')).toContain('150px');
     expect(categoryRows('kicik', 12)).toBe(2);
     expect(categoryRows('kicik', 4)).toBe(1);
     expect(categoryRows('orta', 12)).toBe(1);

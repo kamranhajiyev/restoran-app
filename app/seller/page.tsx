@@ -52,7 +52,7 @@ import OrderSyncDot from '@/components/OrderSyncDot';
 import TillLink from '@/components/TillLink';
 import { CartItems } from '@/components/seller/CartItems';
 import { MenuSizeButton } from '@/components/seller/MenuSizeButton';
-import { DEFAULT_MENU_SIZE, MENU_SIZE_CLASSES, categoryRows, loadMenuSize, menuColumns, saveMenuSize, type MenuSize } from '@/lib/menu-size';
+import { DEFAULT_MENU_SIZE, MENU_SIZE_CLASSES, categoryRows, firstLetter, loadMenuSize, menuColumns, saveMenuSize, type MenuSize } from '@/lib/menu-size';
 import { pullMayStart } from '@/lib/pull-refresh';
 import { setCartLineNote } from '@/lib/item-note';
 import { addAgainLine, submitButton, takeBackOne } from '@/lib/add-again';
@@ -4412,7 +4412,7 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
               {/* Desktop table header */}
               <div className="hidden md:block border-b border-stone-200 bg-stone-50">
                 <div className={`${ORDER_GRID} py-2.5 text-xs font-semibold text-stone-600 uppercase tracking-wide`}>
-                  <span>Vaxt</span><span>Sifariş</span><span className="hidden xl:block">Durum</span><span></span><span className="text-right">Ümumi</span>
+                  <span>Vaxt</span><span>Sifariş</span><span className="hidden xl:block">Durum</span><span className="hidden lg:block"></span><span className="text-right">Ümumi</span>
                 </div>
               </div>
 
@@ -5175,7 +5175,7 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
               <div className="flex-1 flex flex-col overflow-hidden">
 
                 {/* Menu toolbar */}
-                <div className="relative z-20 px-3 py-2.5 border-b bg-white flex items-center gap-2 shrink-0">
+                <div className="relative z-20 px-3 py-2.5 border-b bg-white flex flex-wrap xl:flex-nowrap items-center gap-2 shrink-0">
                   {!(isShop && !appendOrderId) && <button
                     onClick={() => { if (appendOrderId) { cancelAppend(); return; } setView(tablesOn ? 'new-order' : 'orders'); openOnMasa(); setCart([]); setMenuSearch(''); }}
                     aria-label="Geri"
@@ -5200,8 +5200,9 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
                     )}
                   </div>
                   {/* A shop that delivers: Mağazada or Çatdırılma, without leaving the products. */}
+                  {/* On its own row until xl, or it pushes the cart icon off a phone. */}
                   {isShop && !appendOrderId && !returnMode && shopDelivery && (
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-2 order-last w-full xl:order-none xl:w-auto xl:shrink-0">
                       <div className="flex bg-stone-100 rounded-xl p-1">
                         <button
                           onClick={() => { setSaleTypeId(shopType.id); setOrderType('takeaway'); setSelectedCourier(null); }}
@@ -5220,7 +5221,7 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
                         <select
                           value={selectedCourier ?? ''}
                           onChange={e => setSelectedCourier(e.target.value || null)}
-                          className={`h-10 rounded-xl border px-3 text-sm font-medium bg-white ${selectedCourier ? 'border-stone-200 text-stone-800' : 'border-red-300 text-red-600'}`}
+                          className={`h-10 min-w-0 flex-1 xl:flex-none rounded-xl border px-3 text-sm font-medium bg-white ${selectedCourier ? 'border-stone-200 text-stone-800' : 'border-red-300 text-red-600'}`}
                         >
                           <option value="">Kuryeri seçin</option>
                           {activeCouriers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -5289,7 +5290,7 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
                 <div
                   ref={menuGridRef}
                   className={`flex-1 min-h-0 overflow-y-auto overscroll-contain grid auto-rows-max content-start bg-stone-50 ${sizeCls.grid}`}
-                  style={{ gridTemplateColumns: menuColumns(menuSize), paddingBottom: cartCount > 0 ? '5.5rem' : '0.75rem' }}
+                  style={{ gridTemplateColumns: menuColumns(menuSize), paddingBottom: cartCount > 0 || appendOrder ? '5.5rem' : '0.75rem' }}
                 >
                   {filtered.map(item => {
                     const inCart = countCart(cart.filter(ci => ci.menuItem.id === item.id));
@@ -5297,18 +5298,20 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
                       <div key={item.id} className="flex bg-white rounded-2xl shadow-sm border border-transparent hover:border-primary-200 transition-all relative overflow-hidden">
                         <button
                           onClick={() => handleMenuItemTap(item)}
-                          className="w-full flex flex-col text-left active:scale-95"
+                          className={`w-full flex text-left active:scale-95 ${sizeCls.card}`}
                         >
                           {inCart > 0 && (
-                            <span className="absolute top-2 right-2 z-10 bg-primary-800 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center font-bold">{inCart}</span>
+                            <span className={`absolute z-10 ring-2 ring-white bg-primary-800 text-white text-xs rounded-full min-w-5 h-5 px-1 ${sizeCls.badge} flex items-center justify-center font-bold`}>{inCart}</span>
                           )}
-                          {/* No picture, no empty picture box: a short card, so more meals fit. */}
-                          {item.image && (
-                            <div className="relative w-full aspect-[4/3] [@media(max-height:480px)]:max-h-20 shrink-0">
-                              <img src={tillImage(item.image)} alt={item.name} className="absolute inset-0 w-full h-full object-contain bg-white p-2" />
-                            </div>
-                          )}
-                          <div className={`w-full ${sizeCls.body} ${item.image ? '' : `${sizeCls.noPicture} ${inCart > 0 ? 'pr-8' : ''}`}`}>
+                          {/* Every card in a size is built the same, or one photo leaves its
+                              whole row tall and empty. A missing photo is its first letter;
+                              Kiçik keeps the photo small, beside the name. */}
+                          <div className={`relative shrink-0 overflow-hidden ${sizeCls.picture}`}>
+                            {item.image
+                              ? <img src={tillImage(item.image)} alt={item.name} className={`absolute inset-0 w-full h-full ${isShop ? 'object-contain bg-white p-1' : 'object-cover'}`} />
+                              : <div aria-hidden className={`absolute inset-0 bg-primary-50 flex items-center justify-center font-semibold text-primary-700/60 ${sizeCls.letter}`}>{firstLetter(item.name)}</div>}
+                          </div>
+                          <div className={`min-w-0 flex-1 ${sizeCls.body}`}>
                             <p className={`${sizeCls.name} font-medium text-stone-800 leading-tight break-words`}>{item.name}</p>
                             <p className={`text-primary-700 font-bold ${sizeCls.price} mt-0.5`}>{typedPrice(item.price, activeChange).toFixed(2)} ₼{item.byWeight && <span className="font-medium text-primary-600"> / kq</span>}</p>
                             {/* Below the owner's limit: a warning, never a block. A product
