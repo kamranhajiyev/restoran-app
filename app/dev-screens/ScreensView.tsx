@@ -10,6 +10,9 @@ export const SCREENS: [name: string, width: number, height: number][] = [
   ['iPhone 15', 393, 852],
   ['iPhone SE yan', 667, 375],
   ['Telefon yan', 740, 360],
+  // 1340×800 pixels at Android's usual 213 dpi; not yet read off a real one.
+  ['Galaxy Tab A9 yan', 1007, 601],
+  ['Galaxy Tab A9', 601, 1007],
   ['iPad', 820, 1180],
   ['Till 1024', 1024, 768],
   ['Laptop', 1280, 800],
