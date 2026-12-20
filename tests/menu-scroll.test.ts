@@ -2,7 +2,7 @@
 // so search, categories and "Sifariş ver" went off the top. Only the meals scroll.
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CARD_MIN, categoryRows, firstLetter, loadMenuSize, MENU_SIZE_CLASSES, MENU_SIZES, menuColumns, saveMenuSize } from '@/lib/menu-size';
+import { CARD_MIN, categoryRows, firstLetter, loadMenuSize, MENU_SHARE_CLASS, MENU_SIZE_CLASSES, MENU_SIZES, menuColumns, saveMenuSize } from '@/lib/menu-size';
 import { pullMayStart } from '@/lib/pull-refresh';
 
 const page = readFileSync('app/seller/page.tsx', 'utf8');
@@ -79,6 +79,19 @@ describe('Menyu ölçüsü', () => {
     expect(firstLetter(' içki')).toBe('İ');
     expect(firstLetter('şorba')).toBe('Ş');
     expect(firstLetter('')).toBe('');
+  });
+
+  it('Böyük changes nothing by itself: the old text size, and three in a row from 640px', () => {
+    // 2026-12-20: an upright iPad with the side menu open went from three to two.
+    const { category, count, name, price } = MENU_SIZE_CLASSES.boyuk;
+    expect([category, name, price].every(c => /\btext-sm\b/.test(c))).toBe(true);
+    expect(count).toContain('text-xs');
+    // Three shares and the two gaps between them (gap-3 = 0.75rem) must fit in the row.
+    const share = MENU_SHARE_CLASS.match(/sm:\[--menu-share:calc\(33\.33%-([\d.]+)rem\)\]/);
+    expect(MENU_SIZE_CLASSES.boyuk.grid).toContain('gap-3');
+    expect(3 * Number(share?.[1])).toBeGreaterThanOrEqual(2 * 0.75);
+    expect(menuColumns('boyuk')).toContain('min(190px, var(--menu-share');
+    expect(page).toMatch(/ref=\{menuGridRef\}\s*className=\{`[^`]*\$\{MENU_SHARE_CLASS\}/);
   });
 
   it('works when the browser refuses storage', () => {

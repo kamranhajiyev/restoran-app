@@ -52,7 +52,7 @@ import OrderSyncDot from '@/components/OrderSyncDot';
 import TillLink from '@/components/TillLink';
 import { CartItems } from '@/components/seller/CartItems';
 import { MenuSizeButton } from '@/components/seller/MenuSizeButton';
-import { DEFAULT_MENU_SIZE, MENU_SIZE_CLASSES, categoryRows, firstLetter, loadMenuSize, menuColumns, saveMenuSize, type MenuSize } from '@/lib/menu-size';
+import { DEFAULT_MENU_SIZE, MENU_SHARE_CLASS, MENU_SIZE_CLASSES, categoryRows, firstLetter, loadMenuSize, menuColumns, saveMenuSize, type MenuSize } from '@/lib/menu-size';
 import { pullMayStart } from '@/lib/pull-refresh';
 import { setCartLineNote } from '@/lib/item-note';
 import { addAgainLine, submitButton, takeBackOne } from '@/lib/add-again';
@@ -5289,7 +5289,7 @@ function SellerScreens({ overrideCompanyId, overrideCompanyName, overrideToken, 
                 {/* Menu grid */}
                 <div
                   ref={menuGridRef}
-                  className={`flex-1 min-h-0 overflow-y-auto overscroll-contain grid auto-rows-max content-start bg-stone-50 ${sizeCls.grid}`}
+                  className={`flex-1 min-h-0 overflow-y-auto overscroll-contain grid auto-rows-max content-start bg-stone-50 ${MENU_SHARE_CLASS} ${sizeCls.grid}`}
                   style={{ gridTemplateColumns: menuColumns(menuSize), paddingBottom: cartCount > 0 || appendOrder ? '5.5rem' : '0.75rem' }}
                 >
                   {filtered.map(item => {
