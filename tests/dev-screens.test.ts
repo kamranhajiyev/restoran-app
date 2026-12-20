@@ -27,6 +27,7 @@ describe('dev-screens', () => {
     expect(Math.min(...widths)).toBeLessThanOrEqual(320);
     expect(SCREENS.some(([, w, h]) => w > h && w < 768)).toBe(true);
     expect(widths.some(w => w >= 768 && w < 1024)).toBe(true);
+    expect(SCREENS.filter(([n]) => n.startsWith('Galaxy Tab A9'))).toHaveLength(2);
     expect(Math.max(...widths)).toBeGreaterThanOrEqual(1280);
   });
 });
