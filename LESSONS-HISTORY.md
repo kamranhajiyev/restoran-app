@@ -691,3 +691,17 @@ on the device. Cards in one size are all the same height: Kiçik has a small
 photo beside the name, and a missing photo is its first letter. On the way, the fixed
 height squashed the cards and cut their prices until the rows got auto-rows-max,
 and pull-to-refresh had to learn to ignore a list that is already scrolled.
+
+## Production check, 2026-12-25: anyone could list our customers
+
+Kamran asked if the public code was a risk, so production was checked with the
+public key's rights. Orders, money and staff were closed, but companies was not:
+the QR menu looks a restaurant up by its slug, so the rule showed every active
+restaurant to everyone. 20261008_hide_seller_token.sql had hidden the till link
+and granted all the other columns, so the owner's name, phone, address and end
+date went out too, and anon_reach.sql called reading companies allowed without
+looking at the columns. Sign-up is open, so any login read the same. Migration
+20261129 takes those columns from the public key, and a login now sees only its
+own restaurant and the məkans of its group. The QR menu reads with a client that
+never carries a login (lib/guest-company.ts), so a waiter signed in elsewhere
+can still open it.

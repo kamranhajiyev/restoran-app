@@ -5,9 +5,12 @@
 // empty (AGENTS.md: the public key gets nothing).
 
 import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { createClient } from '@supabase/supabase-js';
 import { describe, expect, it } from 'vitest';
+import { GUEST_COMPANY_COLUMNS } from '@/lib/guest-company';
 import { TESTING_REF } from '@/lib/testing-db';
-import { admin, anon, companyA } from './setup';
+import { admin, anon, companyA, companyB, ownerA, ownerB } from './setup';
 
 // Every table the app reads or writes.
 const TABLES = [
@@ -34,6 +37,12 @@ describe('a stranger with the public key', () => {
   it("never reads a till's secret link", async () => {
     const { data, error } = await anon.from('companies').select('seller_token').eq('id', companyA.id);
     expect(error !== null || !data?.length).toBe(true);
+  });
+
+  it("never reads a restaurant's owner, phone, address or subscription dates", async () => {
+    const PRIVATE = ['owner_name', 'phone', 'address', 'created_at', 'expires_at', 'trashed_at'];
+    const read = await Promise.all(PRIVATE.map(async c => ((await anon.from('companies').select(c).limit(1)).error ? null : c)));
+    expect(read.filter(Boolean)).toEqual([]);
   });
 
   it('adds nothing to any table', async () => {
@@ -84,6 +93,40 @@ describe('a stranger with the public key', () => {
   it('still sees the QR menu', async () => {
     expect((await anon.rpc('get_public_menu_items', { p_company_id: companyA.id })).error).toBeNull();
     expect((await anon.rpc('get_public_categories', { p_company_id: companyA.id })).error).toBeNull();
+    const company = await anon.from('companies').select(GUEST_COMPANY_COLUMNS).eq('slug', companyA.slug).single();
+    expect(company.error).toBeNull();
+    expect(company.data).toMatchObject({ id: companyA.id });
+  });
+});
+
+describe('a login', () => {
+  it('with no restaurant sees no restaurants', async () => {
+    // Sign-up is open to anyone; this is what it gives them.
+    const email = `autotest-stranger-${randomUUID()}@restoran.internal`;
+    const password = randomUUID();
+    const made = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+    expect(made.error).toBeNull();
+    try {
+      const client = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+        { auth: { persistSession: false, autoRefreshToken: false } });
+      expect((await client.auth.signInWithPassword({ email, password })).error).toBeNull();
+      const { data, error } = await client.from('companies').select('id, owner_name, phone');
+      expect(error).toBeNull();
+      expect(data).toEqual([]);
+    } finally {
+      await admin.auth.admin.deleteUser(made.data.user!.id);
+    }
+  });
+
+  it("sees its own restaurant's details, and no other owner's", async () => {
+    const COLS = 'id, name, owner_name, phone, address, expires_at, active, trashed_at';
+    for (const [owner, own, other] of [[ownerA, companyA, companyB], [ownerB, companyB, companyA]] as const) {
+      const { data, error } = await owner.from('companies').select(COLS);
+      expect(error).toBeNull();
+      const ids = data!.map(c => c.id);
+      expect(ids).toContain(own.id);
+      expect(ids).not.toContain(other.id);
+    }
   });
 });
 

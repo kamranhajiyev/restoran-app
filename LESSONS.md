@@ -339,6 +339,11 @@ Guard: `tests/stock-safety.test.ts`
 Code review, 2026-10-08: a company id alone gave out orders, phone numbers and staff through /api/public-*.
 Guard: `supabase/checks/anon_reach.sql` (must be empty), `tests/anon-doors.test.ts`, `tests/closed-by-default.test.ts`, `tests/public-rpcs-closed.test.ts`, `tests/till-read-auth.test.ts`
 
+**When one part of a row must be public, what else in that row goes out with it?
+And what does a login with no restaurant see?**
+Production check, 2026-12-25: the QR menu needs a restaurant's name and logo, but the same row gave anyone every customer's owner, phone and end date.
+Guard: `tests/private-company-details.test.ts`, `tests-db/strangers.test.ts`, `supabase/checks/anon_reach.sql`
+
 **When a door closes to anon, who was still walking through it?**
 Parviz, 2026-10-17: the browser link till still inserted orders with the public key; every new order failed.
 Guard: `tests/link-order-via-server.test.ts`
