@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { createServerClient, requireAuth } from '@/lib/supabase-server';
 import { settingsFromRow, tillLocked } from '@/lib/subscription';
+import { readVersion, saveVersion } from '@/lib/till-version';
 
 // Public: validate slug + token → return company context
 export async function GET(req: NextRequest) {
@@ -25,6 +26,8 @@ export async function GET(req: NextRequest) {
   // stop on each. Newer ones read `error` to say which (lib/subscription.ts).
   // Only someone holding the right token learns the reason.
   if (!data) return Response.json({ error: 'invalid' }, { status: 404 });
+  const version = readVersion(req.nextUrl.searchParams);
+  if (version) await saveVersion(db, data.id, version);
   if (!data.active) return Response.json({ error: 'inactive' }, { status: 404 });
   if (tillLocked(data.expires_at, settingsFromRow(data))) return Response.json({ error: 'expired' }, { status: 404 });
   // expiresAt rides along so the terminal can show the same subscription banner a
