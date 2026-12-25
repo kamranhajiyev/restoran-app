@@ -17,6 +17,7 @@
 import type { PosNative } from "./desktopPrint";
 import { apiBase } from "./till-write";
 import { tillRefusal } from "./subscription";
+import { versionQuery } from "./till-version";
 
 /** A terminal, as this machine last understood it. */
 export interface Terminal {
@@ -142,7 +143,7 @@ export async function checkLink(
    */
   tillNumber = 1,
 ): Promise<LinkCheck> {
-  const path = `/api/seller-token?slug=${encodeURIComponent(slug)}&token=${encodeURIComponent(token)}`;
+  const path = `/api/seller-token?slug=${encodeURIComponent(slug)}&token=${encodeURIComponent(token)}${versionQuery(tillNumber)}`;
 
   // On the desktop till this goes out through the main process. The page is
   // served from app://till, so a fetch straight to possiblle.com is cross-origin

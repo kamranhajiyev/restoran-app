@@ -159,6 +159,10 @@ written down?**
 İXLAS CAFE, 2026-12-23: the exe's window kept turning white until it was closed and opened, and nothing said why.
 Guard: `tests/exe-crash.test.ts`
 
+**After a release, can we see which tills really have it?**
+Release 0.5.10, 2026-12-25: nobody could say which restaurants had updated, only how many times the exe was downloaded.
+Guard: `tests/till-version.test.ts`, `tests-db/till-version.test.ts`, `npm run till-versions`
+
 **If an update stops halfway, what is left on the customer's PC: icon, files, settings?**
 Customers, 2026-12-12: after an exe update the desktop icon was sometimes gone; an update never makes it again, only keeps the old one.
 Guard: `tests/desktop-shortcut.test.ts`

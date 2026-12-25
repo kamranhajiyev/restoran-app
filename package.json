@@ -30,7 +30,8 @@
     "desktop:preview": "npm run desktop:compile && node scripts/run-electron.mjs --url=https://restoran-app-git-developmen-f968e3-abdulla-bashiroglus-projects.vercel.app",
     "desktop:winusb": "node scripts/build-winusb.mjs",
     "desktop:dist": "npm run desktop:till && npm run desktop:winusb && npm run desktop:compile && electron-builder --win --publish never",
-    "check-money": "tsx --env-file-if-exists=.env.local scripts/check-money.ts"
+    "check-money": "tsx --env-file-if-exists=.env.local scripts/check-money.ts",
+    "till-versions": "tsx --env-file-if-exists=.env.local scripts/till-versions.ts"
   },
   "build": {
     "appId": "com.possiblle.pos",

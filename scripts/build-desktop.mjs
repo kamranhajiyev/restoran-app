@@ -153,6 +153,8 @@ function run(cmd, args, cwd, env) {
 
 async function main() {
   const env = await publicEnv();
+  // The till tells the server which version it is (lib/till-version.ts).
+  env.NEXT_PUBLIC_TILL_VERSION = JSON.parse(await readFile(path.join(ROOT, 'package.json'), 'utf8')).version;
 
   console.log('[desktop] staging the till…');
   await stage();

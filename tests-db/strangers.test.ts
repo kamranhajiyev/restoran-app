@@ -23,6 +23,7 @@ const TABLES = [
   'health_reports', 'staff_pin_state', 'company_order_counters',
   // Mağaza modu, Qaytarma (20261113_returns.sql).
   'returns', 'return_lines',
+  'till_versions',
 ];
 
 const nobody = '00000000-0000-0000-0000-000000000000';
