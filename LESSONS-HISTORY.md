@@ -174,6 +174,17 @@ none, and two drains could run at once and send each write twice.
 
 ## 2. Exe and browser
 
+**When the page itself dies, does the till come back by itself, and is the reason
+written down?**
+İXLAS CAFE, 2026-12-23: the exe's window turned white several times; closing and
+opening it helped each time. Production had every order, with no gap in the
+numbers and nothing refused. The exe had no handler for a dead page process and
+kept no log, so the cause is NOT known yet. `electron/crash-recovery.ts` now
+loads the page again after a crash, repaints after sleep or a graphics crash,
+and writes `crash-log.txt`. When it happens again, read that file: "page process
+gone" is a crash; "page loaded" with nothing before it is Ctrl+R on a page that
+was alive but not drawn (graphics driver, try `--disable-gpu`).
+
 **Does this work in both the exe and the browser till?**
 They take different paths (the exe has a local database and a `pay:` key
 replay; the browser has its own IndexedDB queue). A fix in one path often

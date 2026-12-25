@@ -154,6 +154,11 @@ Guard: `lib/exe-focus`, `tests/exe-focus.test.ts`
 Till setup, 2026-12-12: right click did nothing in the exe, so the till link could only be pasted with Ctrl+V.
 Guard: `tests/exe-paste.test.ts`
 
+**When the page itself dies, does the till come back by itself, and is the reason
+written down?**
+İXLAS CAFE, 2026-12-23: the exe's window kept turning white until it was closed and opened, and nothing said why.
+Guard: `tests/exe-crash.test.ts`
+
 **If an update stops halfway, what is left on the customer's PC: icon, files, settings?**
 Customers, 2026-12-12: after an exe update the desktop icon was sometimes gone; an update never makes it again, only keeps the old one.
 Guard: `tests/desktop-shortcut.test.ts`
