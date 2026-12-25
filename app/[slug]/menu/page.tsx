@@ -1,11 +1,10 @@
 'use client';
 import { use, useEffect, useState } from 'react';
 import { ShoppingCart, X, Plus, Minus, Coffee } from 'lucide-react';
-import { fetchCompanyBySlug, setCompanyContext, fetchTablesEnabled, fetchQrEnabled, fetchMenuOnly, fetchGuestServiceCharge } from '@/lib/store';
+import { fetchGuestCompany, guestDb } from '@/lib/guest-company';
 import { cartToPay, chargeFor, dishesTotal, NO_SERVICE_CHARGE, serviceAmount, type ServiceCharge } from '@/lib/service-charge';
 import { typedPrice, type PriceChange } from '@/lib/order-types';
 import { applyBrand } from '@/lib/branding';
-import { supabase } from '@/lib/supabase';
 import { guestSetLine } from '@/lib/set-items';
 import { MenuItem, MenuItemVariant, RestaurantTable, SetPart } from '@/types';
 import { lineMoney } from '@/lib/weight';
@@ -89,21 +88,17 @@ export default function CustomerMenuPage({
 
   useEffect(() => {
     async function load() {
-      const company = await fetchCompanyBySlug(slug);
+      const company = await fetchGuestCompany(slug);
       if (!company) { setError('Restoran tapılmadı.'); setLoading(false); return; }
       setCompanyName(company.name);
       setLogoUrl(company.logoUrl);
       applyBrand(company.brandColor);
-      setCompanyContext(company.id);
       setCompanyId(company.id);
-      const [menuRes, catRes, tableRes, tablesEnabled, qrEnabled, menuOnlyVal, sc, lt] = await Promise.all([
-        supabase.rpc('get_public_menu_items', { p_company_id: company.id }),
-        supabase.rpc('get_public_categories', { p_company_id: company.id }),
-        tableId ? supabase.rpc('get_public_table', { p_company_id: company.id, p_table_id: tableId }) : Promise.resolve({ data: [], error: null }),
-        fetchTablesEnabled(),
-        fetchQrEnabled(),
-        fetchMenuOnly(),
-        fetchGuestServiceCharge(),
+      const { tablesEnabled, qrEnabled, menuOnly: menuOnlyVal, serviceCharge: sc } = company;
+      const [menuRes, catRes, tableRes, lt] = await Promise.all([
+        guestDb.rpc('get_public_menu_items', { p_company_id: company.id }),
+        guestDb.rpc('get_public_categories', { p_company_id: company.id }),
+        tableId ? guestDb.rpc('get_public_table', { p_company_id: company.id, p_table_id: tableId }) : Promise.resolve({ data: [], error: null }),
         fetchLinkType(company.id, typeParam, tableId),
       ]);
 

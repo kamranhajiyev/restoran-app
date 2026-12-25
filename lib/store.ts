@@ -1458,16 +1458,6 @@ export async function fetchSaleSettings(): Promise<{ types: OrderType[]; service
   } catch { return undefined; }
 }
 
-/** The Xidmət haqqı alone, for the QR menu: the guest's anon key may read this
- *  column of companies but not order_types. Off when it cannot be read. */
-export async function fetchGuestServiceCharge(): Promise<ServiceCharge> {
-  try {
-    if (!_companyId) return cleanServiceCharge(null);
-    const { data, error } = await supabase.from('companies').select('service_charge').eq('id', _companyId).single();
-    return cleanServiceCharge(error ? null : data?.service_charge);
-  } catch { return cleanServiceCharge(null); }
-}
-
 export async function saveServiceCharge(sc: ServiceCharge): Promise<string | null> {
   const { error } = await supabase.rpc('set_service_charge', { p_charge: sc });
   return error ? error.message : null;
@@ -2502,16 +2492,6 @@ export async function setSalesWarehouse(id: string | null): Promise<string | nul
   const { error } = await supabase.rpc('set_sales_warehouse', { p_id: id });
   if (error) { console.error('[setSalesWarehouse]', error); return error.message; }
   return null;
-}
-
-// ─── Public: company by slug ──────────────────────────────────────────────────
-
-export async function fetchCompanyBySlug(slug: string): Promise<{ id: string; name: string; logoUrl: string | null; brandColor: string | null } | null> {
-  try {
-    const { data, error } = await supabase.from('companies').select('id, name, logo_url, brand_color').eq('slug', slug).eq('active', true).single();
-    if (error || !data) return null;
-    return { id: data.id, name: data.name, logoUrl: data.logo_url ?? null, brandColor: data.brand_color ?? null };
-  } catch { return null; }
 }
 
 export async function fetchCompanySlug(id: string): Promise<string | null> {

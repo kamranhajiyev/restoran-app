@@ -54,6 +54,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The tills update from possiblle-releases, which this workflow's own token
+      # cannot write to. Fail now, not after the build.
+      - name: Token for the releases repo
+        if: inputs.release || startsWith(github.ref, 'refs/tags/apk-')
+        shell: bash
+        env:
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          if [ -z "$RELEASES_TOKEN" ]; then
+            echo "::error::No RELEASES_TOKEN secret: a token with Contents read/write on possiblle-releases."
+            exit 1
+          fi
+
       # The page the APK carries: the same static export as the exe's.
       - uses: actions/setup-node@v4
         with:
@@ -166,6 +179,16 @@ jobs:
           # GitHub sends both to the restaurants.
           draft: true
 
+      - name: Attach to the public releases repo
+        if: inputs.release
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: kamranhajiyev/possiblle-releases
+          token: ${{ secrets.RELEASES_TOKEN }}
+          tag_name: ${{ github.ref_name }}
+          files: android/app/build/out/PossibllePOS.apk
+          draft: true
+
       # An apk-* tag also drafts a release with the APK alone, for the phones.
       # The tills read the newest release's tag (v<package.json version>), so
       # the tag is a v-tag; the exe finds no exe in it and stays as it is.
@@ -188,6 +211,18 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/apk-')
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ env.VERSION }}
+          name: Android APK ${{ env.VERSION }}
+          body: Only the Android APK. Exe tills skip this release.
+          files: android/app/build/out/PossibllePOS.apk
+          draft: true
+
+      - name: Draft the APK-only release in the public releases repo
+        if: startsWith(github.ref, 'refs/tags/apk-')
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: kamranhajiyev/possiblle-releases
+          token: ${{ secrets.RELEASES_TOKEN }}
           tag_name: v${{ env.VERSION }}
           name: Android APK ${{ env.VERSION }}
           body: Only the Android APK. Exe tills skip this release.

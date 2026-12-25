@@ -13,12 +13,15 @@
 //
 // Used by .github/workflows/desktop.yml and android.yml, before the build:
 //   node scripts/test-version.mjs "<site>"
-// with GITHUB_TOKEN and GITHUB_REPOSITORY set. Rewrites package.json's version
+// with GITHUB_TOKEN set. Rewrites package.json's version
 // in the build's own checkout only; nothing is committed.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isProductionSite } from './pick-database.mjs';
+
+/** Where the tills look for updates: the same repo as in both updaters. */
+export const RELEASES_REPO = 'kamranhajiyev/possiblle-releases';
 
 const parse = v => {
   const m = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(String(v ?? '').trim());
@@ -35,9 +38,7 @@ export function testVersion(current, latestTag) {
 }
 
 async function latestRelease() {
-  const repo = process.env.GITHUB_REPOSITORY;
-  if (!repo) return null;
-  const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+  const res = await fetch(`https://api.github.com/repos/${RELEASES_REPO}/releases/latest`, {
     headers: {
       Accept: 'application/vnd.github+json',
       ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}),

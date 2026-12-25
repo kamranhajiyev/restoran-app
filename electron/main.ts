@@ -10,9 +10,11 @@
 // asks this process to put them on the wire. No key is ever shipped to a
 // customer's machine.
 
-import { app, BrowserWindow, clipboard, ipcMain, Menu, net, protocol, shell } from 'electron';
+import { app, BrowserWindow, clipboard, ipcMain, Menu, net, powerMonitor, protocol, shell } from 'electron';
+import { recoverFromCrash, writeLog } from './crash-recovery';
 import { editMenuTemplate } from './edit-menu';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { openDb } from './db';
@@ -214,6 +216,19 @@ function startUrl(): string {
   return APP_URL;
 }
 
+/** One line in crash-log.txt; see electron/crash-recovery.ts. */
+function logCrash(line: string): void {
+  const mb = (bytes: number) => Math.round(bytes / 1024 / 1024);
+  writeLog(app.getPath('userData'), `v${app.getVersion()} ${line} [free memory ${mb(os.freemem())} of ${mb(os.totalmem())} MB]`);
+}
+
+/** Draw every window again. Loads nothing, so an open order stays as it is. */
+function repaint(): void {
+  setTimeout(() => {
+    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.invalidate();
+  }, 1_000);
+}
+
 function createWindow(): void {
   const win = new BrowserWindow({
     width: 1280,
@@ -232,6 +247,7 @@ function createWindow(): void {
   // Painting a half-loaded page looks like a crash on a slow restaurant
   // connection. Wait until there is something to show.
   win.once('ready-to-show', () => win.show());
+  recoverFromCrash(win, logCrash);
   void win.loadURL(startUrl());
 
   // Windows can give the window focus back without its page: the payment sheet
@@ -460,6 +476,16 @@ if (isDriverHelper()) {
     // The "Yapışdır" button on the link screen (components/TillLink). Text only,
     // and only the page asking: the page's own clipboard read is not allowed.
     ipcMain.handle('clipboard:read', () => clipboard.readText());
+
+    logCrash(`started on ${process.platform} ${os.release()}`);
+    // The graphics process, mostly: Chromium starts it again by itself, but a
+    // window can stay white after it.
+    app.on('child-process-gone', (_e, d) => {
+      logCrash(`${d.type} process gone: ${d.reason} (${d.exitCode})`);
+      if (d.type === 'GPU') repaint();
+    });
+    // A laptop opened again can show the window without its picture.
+    powerMonitor.on('resume', () => { logCrash('woke from sleep'); repaint(); });
 
     startUpdater();
 

@@ -174,6 +174,17 @@ none, and two drains could run at once and send each write twice.
 
 ## 2. Exe and browser
 
+**When the page itself dies, does the till come back by itself, and is the reason
+written down?**
+İXLAS CAFE, 2026-12-23: the exe's window turned white several times; closing and
+opening it helped each time. Production had every order, with no gap in the
+numbers and nothing refused. The exe had no handler for a dead page process and
+kept no log, so the cause is NOT known yet. `electron/crash-recovery.ts` now
+loads the page again after a crash, repaints after sleep or a graphics crash,
+and writes `crash-log.txt`. When it happens again, read that file: "page process
+gone" is a crash; "page loaded" with nothing before it is Ctrl+R on a page that
+was alive but not drawn (graphics driver, try `--disable-gpu`).
+
 **Does this work in both the exe and the browser till?**
 They take different paths (the exe has a local database and a `pay:` key
 replay; the browser has its own IndexedDB queue). A fix in one path often
@@ -691,3 +702,17 @@ on the device. Cards in one size are all the same height: Kiçik has a small
 photo beside the name, and a missing photo is its first letter. On the way, the fixed
 height squashed the cards and cut their prices until the rows got auto-rows-max,
 and pull-to-refresh had to learn to ignore a list that is already scrolled.
+
+## Production check, 2026-12-25: anyone could list our customers
+
+Kamran asked if the public code was a risk, so production was checked with the
+public key's rights. Orders, money and staff were closed, but companies was not:
+the QR menu looks a restaurant up by its slug, so the rule showed every active
+restaurant to everyone. 20261008_hide_seller_token.sql had hidden the till link
+and granted all the other columns, so the owner's name, phone, address and end
+date went out too, and anon_reach.sql called reading companies allowed without
+looking at the columns. Sign-up is open, so any login read the same. Migration
+20261129 takes those columns from the public key, and a login now sees only its
+own restaurant and the məkans of its group. The QR menu reads with a client that
+never carries a login (lib/guest-company.ts), so a waiter signed in elsewhere
+can still open it.

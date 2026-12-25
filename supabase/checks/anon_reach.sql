@@ -9,6 +9,14 @@
 with allowed_functions(name) as (values
   ('get_public_menu_items'), ('get_public_categories'), ('get_public_table'),
   ('get_my_company_id'), ('is_superadmin')
+),
+-- What the QR menu and a till link without a login read. Never the owner's
+-- name, phone, address or subscription dates (20261129_private_company_details.sql).
+public_company_columns(name) as (values
+  ('id'), ('name'), ('slug'), ('active'), ('logo_url'), ('brand_color'),
+  ('timezone'), ('work_open'), ('work_close'), ('tables_enabled'), ('kassa_enabled'),
+  ('qr_enabled'), ('menu_only'), ('print_receipt'), ('sound_enabled'),
+  ('delivery_enabled'), ('service_charge')
 )
 -- Tables and views anon has any privilege on (companies: read only).
 select 'table' as kind, c.relname as name, p.privilege as detail
@@ -20,11 +28,12 @@ where n.nspname = 'public' and c.relkind in ('r', 'v', 'm', 'p')
   and not (c.relname = 'companies' and p.privilege = 'SELECT')
 
 union all
--- Column privileges anon has beyond reading companies.
+-- Column privileges anon has beyond the public columns of companies.
 select 'column', table_name || '.' || column_name, privilege_type
 from information_schema.column_privileges
 where table_schema = 'public' and grantee = 'anon'
-  and not (table_name = 'companies' and privilege_type = 'SELECT')
+  and not (table_name = 'companies' and privilege_type = 'SELECT'
+           and column_name in (select name from public_company_columns))
 
 union all
 -- The till's link is a secret: never readable by anon.

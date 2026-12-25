@@ -154,6 +154,11 @@ Guard: `lib/exe-focus`, `tests/exe-focus.test.ts`
 Till setup, 2026-12-12: right click did nothing in the exe, so the till link could only be pasted with Ctrl+V.
 Guard: `tests/exe-paste.test.ts`
 
+**When the page itself dies, does the till come back by itself, and is the reason
+written down?**
+İXLAS CAFE, 2026-12-23: the exe's window kept turning white until it was closed and opened, and nothing said why.
+Guard: `tests/exe-crash.test.ts`
+
 **If an update stops halfway, what is left on the customer's PC: icon, files, settings?**
 Customers, 2026-12-12: after an exe update the desktop icon was sometimes gone; an update never makes it again, only keeps the old one.
 Guard: `tests/desktop-shortcut.test.ts`
@@ -338,6 +343,11 @@ Guard: `tests/stock-safety.test.ts`
 **Who can call this without logging in, and what does it give them?**
 Code review, 2026-10-08: a company id alone gave out orders, phone numbers and staff through /api/public-*.
 Guard: `supabase/checks/anon_reach.sql` (must be empty), `tests/anon-doors.test.ts`, `tests/closed-by-default.test.ts`, `tests/public-rpcs-closed.test.ts`, `tests/till-read-auth.test.ts`
+
+**When one part of a row must be public, what else in that row goes out with it?
+And what does a login with no restaurant see?**
+Production check, 2026-12-25: the QR menu needs a restaurant's name and logo, but the same row gave anyone every customer's owner, phone and end date.
+Guard: `tests/private-company-details.test.ts`, `tests-db/strangers.test.ts`, `supabase/checks/anon_reach.sql`
 
 **When a door closes to anon, who was still walking through it?**
 Parviz, 2026-10-17: the browser link till still inserted orders with the public key; every new order failed.
