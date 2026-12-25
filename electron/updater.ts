@@ -22,7 +22,9 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { restoreDesktopShortcut } from './desktop-shortcut';
 
-const REPO = 'kamranhajiyev/restoran-app';
+// Holds only the installers and stays public: tills read it without a login, so
+// the code's own repository can be private.
+const REPO = 'kamranhajiyev/possiblle-releases';
 const ASSET = 'PossibllePOS-Setup.exe';
 const FIRST_CHECK_MS = 30_000;
 const CHECK_EVERY_MS = 3 * 60 * 60 * 1000;

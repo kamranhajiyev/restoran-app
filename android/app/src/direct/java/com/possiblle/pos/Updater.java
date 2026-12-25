@@ -44,7 +44,8 @@ import java.security.MessageDigest;
 
 class Updater {
     private static final String TAG = "PossibllePOS";
-    private static final String REPO = "kamranhajiyev/restoran-app";
+    // Installers only, and always public (see electron/updater.ts).
+    private static final String REPO = "kamranhajiyev/possiblle-releases";
     private static final String ASSET = "PossibllePOS.apk";
     private static final long FIRST_CHECK_MS = 30_000;
     private static final long CHECK_EVERY_MS = 3 * 60 * 60 * 1000;

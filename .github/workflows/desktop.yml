@@ -35,6 +35,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The tills update from possiblle-releases, which this workflow's own token
+      # cannot write to. Fail now, not after the build.
+      - name: Token for the releases repo
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          if [ -z "$RELEASES_TOKEN" ]; then
+            echo "::error::No RELEASES_TOKEN secret: a token with Contents read/write on possiblle-releases."
+            exit 1
+          fi
+
       # Must match the Node that writes package-lock.json locally. npm 10 and
       # npm 11 disagree about whether optional wasm peers belong in the lock, so
       # a lock written by one makes `npm ci` fail under the other with a
@@ -136,6 +149,18 @@ jobs:
           # Every installed till updates itself from the latest *published*
           # release (electron/updater.ts). A draft is invisible to them: try the
           # exe first, then press Publish on GitHub to send it to the restaurants.
+          draft: true
+
+      # The release the tills read. The one above only reaches tills from before
+      # the move (v0.5.9 and older): publish both until every till has updated.
+      - name: Attach to the public releases repo
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: kamranhajiyev/possiblle-releases
+          token: ${{ secrets.RELEASES_TOKEN }}
+          tag_name: ${{ github.ref_name }}
+          files: release/*.exe
           draft: true
 
   # The Android till, for the same release: built after the exe so it joins the
